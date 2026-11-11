@@ -8,6 +8,7 @@ interface SummaryCardProps {
   description: string;
   icon: LucideIcon;
   positive?: boolean;
+  tone?: "positive" | "negative" | "neutral";
 }
 
 export default function SummaryCard({
@@ -16,30 +17,46 @@ export default function SummaryCard({
   description,
   icon: Icon,
   positive = true,
+  tone = "neutral",
 }: SummaryCardProps) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-slate-500">{title}</p>
+  const valueColors = {
+    positive: "text-emerald-600",
+    negative: "text-rose-600",
+    neutral: "text-slate-900",
+  };
 
-        <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
-          <Icon size={21} />
+  const TrendIcon = positive ? TrendingUp : TrendingDown;
+
+  return (
+    <article className="flex min-h-[170px] min-w-0 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition-shadow hover:shadow-md">
+      <div className="flex min-h-12 items-center justify-center gap-3">
+        <h3 className="max-w-[110px] text-sm font-medium leading-5 text-slate-500">
+          {title}
+        </h3>
+
+        <div className="shrink-0 rounded-xl bg-blue-50 p-3 text-blue-600">
+          <Icon size={20} />
         </div>
       </div>
 
-      <h3 className="mt-4 text-2xl font-bold text-slate-900">
+      <p
+        className={`mt-3 whitespace-nowrap text-xl font-bold tracking-tight tabular-nums xl:text-2xl ${valueColors[tone]}`}
+      >
         {value}
-      </h3>
+      </p>
 
-      <div className="mt-2 flex items-center gap-2 text-xs">
-        {positive ? (
-          <TrendingUp size={15} className="text-emerald-600" />
-        ) : (
-          <TrendingDown size={15} className="text-red-500" />
-        )}
+      <div className="mt-3 flex items-center justify-center gap-2">
+        <TrendIcon
+          size={15}
+          className={
+            positive ? "text-emerald-600" : "text-rose-600"
+          }
+        />
 
-        <span className="text-slate-500">{description}</span>
+        <p className="max-w-[125px] text-xs leading-5 text-slate-500">
+          {description}
+        </p>
       </div>
-    </div>
+    </article>
   );
 }

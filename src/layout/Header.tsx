@@ -1,10 +1,14 @@
 
-import { Bell, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
+import NotificationCenter from "./NotificationCenter";
+//import { useTransactions } from "../hooks/useTransactions";
 
 interface HeaderProps {
   title: string;
   onMenuClick: () => void;
 }
+
+//
 
 export default function Header({
   title,
@@ -32,13 +36,8 @@ export default function Header({
       </div>
 
       <div className="flex items-center gap-4">
-        <button
-          aria-label="Notificações"
-          className="relative rounded-full p-2 text-slate-500 hover:bg-slate-100"
-        >
-          <Bell size={20} />
-          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-blue-600" />
-        </button>
+
+        <NotificationCenter />
 
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700">
           M

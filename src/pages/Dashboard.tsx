@@ -7,53 +7,62 @@ import {
   Sparkles,
   ArrowRight,
 } from "lucide-react";
-
 import { useMemo, useState } from "react";
-
-import type { Transaction } from "../types";
 import type { FinancialPeriod } from "../utils/financialFilters";
-
-import {
-  calculateSummary,
-  filterTransactionsByPeriod,
-} from "../utils/financialFilters";
-
+import { filterTransactionsByPeriod } from "../utils/financialFilters";
+import { calculateFinancialSummary } from "../utils/financialCalculations";
+import { useTransactions } from "../hooks/useTransactions";
 import SummaryCard from "../components/dashboard/SummaryCard";
 import CashFlowChart from "../components/dashboard/CashFlowChart";
 import ExpenseChart from "../components/dashboard/ExpenseChart";
 import RecentTransactions from "../components/dashboard/RecentTransactions";
+import FinancialInsights from "../components/dashboard/FinancialInsights";
+import MonthlyComparison from "../components/dashboard/MonthlyComparison";
+import FinancialAlerts from "../components/dashboard/FinancialAlerts";
 
-interface DashboardProps {
-  transactions: Transaction[];
-}
-
-
-const currency = (value: number): string => {
-  return value.toLocaleString("pt-BR", {
+const currency = (value: number) =>
+  value.toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
-};
 
+export default function Dashboard() {
+  const { transactions } = useTransactions();
 
-export default function Dashboard({
-  transactions,
-}: DashboardProps) {
-  const [period, setPeriod] = useState<FinancialPeriod>("6m");
+  const [period, setPeriod] =
+    useState<FinancialPeriod>("6m");
 
+  // Filtra as movimentações pelo período selecionado
   const filteredTransactions = useMemo(
     () => filterTransactionsByPeriod(transactions, period),
     [transactions, period]
   );
 
-  const filteredSummary = useMemo(
-    () => calculateSummary(filteredTransactions),
+  // Calcula os indicadores com base nas movimentações filtradas
+  const summary = useMemo(
+    () => calculateFinancialSummary(filteredTransactions),
+    [filteredTransactions]
+  );
+
+  // Exibe as movimentações mais recentes primeiro
+  const recentTransactions = useMemo(
+    () =>
+      [...filteredTransactions]
+        .sort((a, b) => {
+          const parseDate = (date: string) => {
+            const [day, month, year] = date.split("/").map(Number);
+            return new Date(year, month - 1, day).getTime();
+          };
+
+          return parseDate(b.date) - parseDate(a.date);
+        })
+        .slice(0, 5),
     [filteredTransactions]
   );
 
   return (
     <div className="space-y-6">
-      {/* Boas-vindas */}
+      {/* Título */}
       <section>
         <h2 className="text-2xl font-bold text-slate-900">
           Visão geral financeira
@@ -64,11 +73,13 @@ export default function Dashboard({
         </p>
       </section>
 
+      {/* Filtro financeiro */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
         <div>
           <p className="font-semibold text-slate-900">
             Período de análise
           </p>
+
           <p className="text-xs text-slate-500">
             Filtre os indicadores e gráficos financeiros.
           </p>
@@ -89,45 +100,58 @@ export default function Dashboard({
         </select>
       </div>
 
-      {/* Indicadores */}
+      {/* Indicadores financeiros */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-         <SummaryCard
-          title="Saldo disponível"
-          value={currency(filteredSummary.balance)}
-          description="Saldo"
+        <SummaryCard
+          title="Carteira"
+          value={currency(summary.balance)}
+          description="Saldo atual"
           icon={Wallet}
+          tone={summary.balance >= 0 ? "positive" : "negative"}
         />
 
         <SummaryCard
           title="Receitas"
-          value={currency(filteredSummary.income)}
+          value={currency(summary.income)}
           description="Entradas"
           icon={TrendingUp}
+          tone="neutral"
         />
 
         <SummaryCard
           title="Despesas"
-          value={currency(filteredSummary.expenses)}
+          value={currency(summary.expenses)}
           description="Saídas"
           icon={TrendingDown}
           positive={false}
+          tone="negative"
         />
 
         <SummaryCard
           title="Taxa de economia"
-          value={`${filteredSummary.savingsRate.toFixed(1)}%`}
-          description="Percentual da renda economizado"
+          value={`${summary.savingsRate.toFixed(1)}%`}
+          description="Saldo Percentual"
           icon={PiggyBank}
+          positive={summary.savingsRate >= 0}
+          tone={summary.savingsRate >= 0 ? "positive" : "negative"}
         />
-
       </section>
 
       {/* Gráficos */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <CashFlowChart transactions={filteredTransactions} period={period} />
-        <ExpenseChart transactions={filteredTransactions} />
+        <CashFlowChart transactions={filteredTransactions} period={period}/>
+
+        <ExpenseChart transactions={filteredTransactions}/>
       </section>
+
+      {/* Comparativo mensal */}
+      <MonthlyComparison transactions={transactions} />
+
+      {/* Análise financeira */}
+      <FinancialInsights transactions={filteredTransactions} />
+
+      {/* Alertas financeiros */}
+      <FinancialAlerts transactions={transactions} />
 
       {/* Assistente IA */}
       <section className="rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 to-white p-5 md:p-6">
@@ -151,6 +175,7 @@ export default function Dashboard({
           </div>
 
           <button
+            type="button"
             disabled
             className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white opacity-60"
           >
@@ -160,11 +185,10 @@ export default function Dashboard({
         </div>
       </section>
 
-      {/* Movimentações */}
-      <RecentTransactions transactions={filteredTransactions.slice(0, 5)} />
-
+      {/* Últimas movimentações */}
+      <RecentTransactions
+        transactions={recentTransactions}
+      />
     </div>
   );
 }
-
-

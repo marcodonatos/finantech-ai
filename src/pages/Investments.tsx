@@ -33,6 +33,8 @@ import {
 
 import MarketOverview from "../components/market/MarketOverview";
 
+import MarketHistoryChart from "../components/market/MarketHistoryChart";
+
 interface InvestmentsProps {
   investments: Investment[];
   onAdd: (data: InvestmentInput) => void;
@@ -157,8 +159,10 @@ export default function Investments({
         </button>
       </div>
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
+      <section>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
           {
             title: "Total investido",
             value: currency(portfolio.totalInvested),
@@ -183,26 +187,39 @@ export default function Investments({
               ? TrendingUp
               : TrendingDown,
           },
-        ].map((item) => {
-          const Icon = item.icon;
+            // Mantenha aqui os quatro objetos que você já possui:
+            // Total investido, Valor atual, Resultado e Rentabilidade
+          ].map((item) => {
+            const Icon = item.icon;
 
-          return (
-            <div
-              key={item.title}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm text-slate-500">
-                  {item.title}
+            return (
+              <div
+                key={item.title}
+                className="flex min-h-[45px] min-w-0 flex-col
+                          justify-evenly rounded-2xl border
+                          border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start justify-evenly gap-2">
+                  <p className="text-sm font-medium text-slate-500">
+                    {item.title}
+                  </p>
+
+                  <Icon
+                    size={20}
+                    className="shrink-0 text-blue-600"
+                  />
+                </div>
+
+                <p className="mt-5 text-xl font-bold tracking-tight
+                              text-slate-900 tabular-nums
+                              xl:text-[22px]">
+                  {item.value}
                 </p>
-                <Icon className="text-blue-600" size={22} />
               </div>
-              <p className="mt-4 text-xl font-bold text-slate-900">
-                {item.value}
-              </p>             
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -249,6 +266,8 @@ export default function Investments({
       </section>
 
        <MarketOverview />
+
+       <MarketHistoryChart />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 className="mb-4 font-bold text-slate-900">

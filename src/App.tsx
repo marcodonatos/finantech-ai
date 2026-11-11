@@ -42,7 +42,7 @@ export default function App() {
       onNavigate={setActivePage}
     >
       {activePage === "Dashboard" ? (
-        <Dashboard transactions={transactions} />
+        <Dashboard />
       ) : activePage === "Movimentações" ? (
         <Transactions
           transactions={transactions}

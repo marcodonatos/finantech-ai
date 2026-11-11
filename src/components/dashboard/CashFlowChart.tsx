@@ -1,5 +1,6 @@
 
 import { useMemo } from "react";
+
 import {
   BarChart,
   Bar,
@@ -7,13 +8,14 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
   Legend,
+  ResponsiveContainer,
 } from "recharts";
 
+import type { Transaction } from "../../types";
 import type { FinancialPeriod } from "../../utils/financialFilters";
 
-import type { Transaction } from "../../types";
+import { calculateCashFlow } from "../../utils/cashFlowCalculations";
 
 interface CashFlowChartProps {
   transactions: Transaction[];
@@ -30,112 +32,53 @@ export default function CashFlowChart({
   transactions,
   period,
 }: CashFlowChartProps) {
-  
-const cashFlowData = useMemo(() => {
-  const today = new Date();
-
-  const validDates = transactions
-    .map((transaction) => transaction.date.slice(0, 7))
-    .filter((date) => /^\d{4}-\d{2}$/.test(date))
-    .sort();
-
-  const start =
-    period === "all" && validDates.length > 0
-      ? new Date(`${validDates[0]}-01T12:00:00`)
-      : new Date(
-          today.getFullYear(),
-          today.getMonth() -
-            (period === "month" ? 0 : period === "3m" ? 2 : 5),
-          1
-        );
-
-  const end =
-    period === "all" && validDates.length > 0
-      ? new Date(
-          Math.max(
-            today.getFullYear(),
-            Number(validDates[validDates.length - 1].slice(0, 4))
-          ),
-          0,
-          1
-        )
-      : today;
-
-  // Para "Todo o período", usamos o último mês cadastrado
-  // ou o mês atual, o que for mais recente.
-  const lastMonth =
-    period === "all" && validDates.length > 0
-      ? validDates[validDates.length - 1] >
-        `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`
-        ? validDates[validDates.length - 1]
-        : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`
-      : `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}`;
-
-  const months: {
-    key: string;
-    month: string;
-    income: number;
-    expenses: number;
-  }[] = [];
-
-  const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
-  const last = new Date(`${lastMonth}-01T12:00:00`);
-
-  while (cursor <= last) {
-    const key = `${cursor.getFullYear()}-${String(
-      cursor.getMonth() + 1
-    ).padStart(2, "0")}`;
-
-    months.push({
-      key,
-      month: cursor.toLocaleDateString("pt-BR", {
-        month: "short",
-        year: "2-digit",
-      }),
-      income: 0,
-      expenses: 0,
-    });
-
-    cursor.setMonth(cursor.getMonth() + 1);
-  }
-
-  const byMonth = new Map(months.map((month) => [month.key, month]));
-
-  transactions.forEach((transaction) => {
-    const month = byMonth.get(transaction.date.slice(0, 7));
-    if (!month) return;
-
-    if (transaction.type === "income") {
-      month.income += transaction.amount;
-    } else {
-      month.expenses += transaction.amount;
-    }
-  });
-
-  return months;
-}, [transactions, period]);
-
-
-  const hasData = cashFlowData.some(
-    (item) => item.income > 0 || item.expenses > 0
+  const data = useMemo(
+    () => calculateCashFlow(transactions),
+    [transactions]
   );
 
+  const periodLabel: Record<FinancialPeriod, string> = {
+    month: "Mês atual",
+    "3m": "Últimos 3 meses",
+    "6m": "Últimos 6 meses",
+    all: "Todo o período",
+  };
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-6">
+    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+      <div className="mb-6 text-center">
         <h3 className="font-bold text-slate-900">
           Fluxo financeiro
         </h3>
-        <p className="text-sm text-slate-500">
+
+        <p className="mt-1 text-sm text-slate-500">
           Comparativo mensal de receitas e despesas
+        </p>
+
+        <p className="mt-1 text-xs text-blue-600">
+          {periodLabel[period]}
         </p>
       </div>
 
-      {hasData ? (
-        <div className="h-72 w-full">
+      {data.length === 0 ? (
+        <div className="flex h-[280px] items-center justify-center text-center">
+          <p className="text-sm text-slate-500">
+            Nenhuma movimentação encontrada neste período.
+          </p>
+        </div>
+      ) : (
+        <div className="h-[300px] w-full min-w-0">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={cashFlowData}  margin={{ top: 10, right: 15, left: 5, bottom: 5 }}
-  barGap={8}>
+            <BarChart
+              data={data}
+              margin={{
+                top: 10,
+                right: 10,
+                left: -15,
+                bottom: 10,
+              }}
+              barGap={4}
+            >
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
@@ -144,34 +87,62 @@ const cashFlowData = useMemo(() => {
 
               <XAxis
                 dataKey="month"
-                stroke="#94a3b8"
+                tick={{ fontSize: 11, fill: "#64748b" }}
+                tickLine={false}
+                axisLine={false}
               />
 
               <YAxis
-                stroke="#94a3b8"
-                width={70}
+                tick={{ fontSize: 11, fill: "#94a3b8" }}
+                tickLine={false}
+                axisLine={false}
                 tickFormatter={(value: number) =>
-                  value.toLocaleString("pt-BR", {
-                    notation: "compact",
-                    maximumFractionDigits: 1,
-                  })
+                  value >= 1000
+                    ? `${(value / 1000).toLocaleString("pt-BR")} mil`
+                    : String(value)
                 }
               />
 
               <Tooltip
-                formatter={(value) =>
-                  currency(Number(value ?? 0))
-                }
+                formatter={(value, name) => [
+                  currency(Number(value ?? 0)),
+                  name === "income" || name === "Receitas"
+                    ? "Receitas"
+                    : "Despesas",
+                ]}
+                contentStyle={{
+                  borderRadius: 12,
+                  border: "1px solid #e2e8f0",
+                }}
               />
 
-              <Legend />
+             
+              <Legend
+                verticalAlign="bottom"
+                align="center"
+                wrapperStyle={{ paddingTop: 12 }}
+                content={() => (
+                  <div className="flex items-center justify-center gap-4 pt-3">
+                    <span className="flex items-center gap-1.5 text-blue-600">
+                      <span className="h-3 w-3 rounded-sm bg-blue-600" />
+                      Receitas
+                    </span>
+
+                    <span className="flex items-center gap-1.5 text-rose-400">
+                      <span className="h-3 w-3 rounded-sm bg-rose-400" />
+                      Despesas
+                    </span>
+                  </div>
+                )}
+              />
+
 
               <Bar
                 dataKey="income"
                 name="Receitas"
                 fill="#2563eb"
                 radius={[6, 6, 0, 0]}
-                maxBarSize={44}
+                maxBarSize={40}
               />
 
               <Bar
@@ -179,14 +150,10 @@ const cashFlowData = useMemo(() => {
                 name="Despesas"
                 fill="#fb7185"
                 radius={[6, 6, 0, 0]}
-                maxBarSize={44}
+                maxBarSize={40}
               />
             </BarChart>
           </ResponsiveContainer>
-        </div>
-      ) : (
-        <div className="flex h-72 items-center justify-center text-center text-sm text-slate-500">
-          Nenhuma movimentação nos últimos 6 meses.
         </div>
       )}
     </section>

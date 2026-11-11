@@ -1,45 +1,44 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
 import {
-  getSelic,
+  getMarketIndicators,
   type MarketIndicator,
 } from "../services/marketService";
 
 export function useMarketIndicators() {
-  const [selic, setSelic] = useState<MarketIndicator | null>(null);
+  const [indicators, setIndicators] = useState<MarketIndicator[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
 
-  useEffect(() => {
-    let active = true;
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setErrors([]);
 
-    async function load() {
-      try {
-        setLoading(true);
-        setError(null);
+    try {
+      const result = await getMarketIndicators();
 
-        const result = await getSelic();
+      setIndicators(result.indicators);
+      setErrors(result.errors);
+    } catch (error) {
+      console.error("Erro ao atualizar indicadores:", error);
 
-        if (active) {
-          setSelic(result);
-        }
-      } catch {
-        if (active) {
-          setError("Não foi possível carregar os indicadores.");
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
+      setErrors([
+        "Não foi possível consultar os indicadores",
+      ]);
+    } finally {
+      setLoading(false);
     }
-
-    void load();
-
-    return () => {
-      active = false;
-    };
   }, []);
 
-  return { selic, loading, error };
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return {
+    indicators,
+    loading,
+    errors,
+    refresh,
+  };
 }
