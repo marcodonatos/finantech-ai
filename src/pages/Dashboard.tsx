@@ -19,6 +19,7 @@ import RecentTransactions from "../components/dashboard/RecentTransactions";
 import FinancialInsights from "../components/dashboard/FinancialInsights";
 import MonthlyComparison from "../components/dashboard/MonthlyComparison";
 import FinancialAlerts from "../components/dashboard/FinancialAlerts";
+import BudgetOverview from "../components/dashboard/BudgetOverview";
 
 const currency = (value: number) =>
   value.toLocaleString("pt-BR", {
@@ -59,6 +60,12 @@ export default function Dashboard() {
         .slice(0, 5),
     [filteredTransactions]
   );
+
+  const today = new Date();
+
+const currentMonth = `${today.getFullYear()}-${String(
+  today.getMonth() + 1
+).padStart(2, "0")}`;
 
   return (
     <div className="space-y-6">
@@ -143,6 +150,8 @@ export default function Dashboard() {
 
         <ExpenseChart transactions={filteredTransactions}/>
       </section>
+
+      <BudgetOverview month={currentMonth} />
 
       {/* Comparativo mensal */}
       <MonthlyComparison transactions={transactions} />

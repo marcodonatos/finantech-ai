@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { Transaction } from "../types";
 import { generateFinancialAlerts } from "../utils/financialAlerts";
+import type { Budget } from "./useBudgets";
 
 const STORAGE_KEY = "finantech-read-notifications";
 
@@ -19,17 +20,20 @@ function loadReadIds(): string[] {
   }
 }
 
-export function useNotifications(transactions: Transaction[]) {
+export function useNotifications(
+  transactions: Transaction[],
+  budgets: Budget[] = []
+) {
   const [readIds, setReadIds] = useState<string[]>(loadReadIds);
 
   const notifications = useMemo(() => {
-    const alerts = generateFinancialAlerts(transactions);
+    const alerts = generateFinancialAlerts(transactions, budgets);
 
     return alerts.map((alert) => ({
         ...alert,
         read: readIds.includes(alert.id),
       }));
-  }, [transactions, readIds]);
+  }, [transactions, budgets, readIds]);
 
   const unreadCount = notifications.filter(
     (notification) => !notification.read

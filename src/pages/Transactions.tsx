@@ -4,6 +4,22 @@ import { Plus, Pencil, Trash2, X } from "lucide-react";
 import type { Transaction } from "../types";
 
 type TransactionData = Omit<Transaction, "id">;
+const expenseCategories = [
+  "Alimentação",
+  "Moradia",
+  "Transporte",
+  "Lazer",
+  "Saúde",
+  "Educação",
+  "Outros",
+];
+
+const incomeCategories = [
+  "Salário",
+  "Freelance",
+  "Investimentos",
+  "Outros",
+];
 
 interface Props {
   transactions: Transaction[];
@@ -218,12 +234,15 @@ export default function Transactions({
               Tipo
               <select
                 value={form.type}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const type = event.target.value as Transaction["type"];
+
                   setForm({
                     ...form,
-                    type: event.target.value as Transaction["type"],
-                  })
-                }
+                    type,
+                    category: type === "expense" ? "Outros" : "Salário",
+                  });
+                }}
                 className="mt-1 w-full rounded-lg border p-3"
               >
                 <option value="expense">Despesa</option>
@@ -243,17 +262,41 @@ export default function Transactions({
               />
             </label>
 
+            
             <label className="block text-sm">
               Categoria
-              <input
+              <select
                 required
                 value={form.category}
                 onChange={(event) =>
-                  setForm({ ...form, category: event.target.value })
+                  setForm({
+                    ...form,
+                    category: event.target.value,
+                  })
                 }
                 className="mt-1 w-full rounded-lg border p-3"
-              />
+              >
+                {!(
+                  form.type === "expense"
+                    ? expenseCategories
+                    : incomeCategories
+                ).includes(form.category) && (
+                  <option value={form.category}>
+                    {form.category}
+                  </option>
+                )}
+
+                {(form.type === "expense"
+                  ? expenseCategories
+                  : incomeCategories
+                ).map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
             </label>
+
 
             <label className="block text-sm">
               Data

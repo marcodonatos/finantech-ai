@@ -1,7 +1,13 @@
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { CalendarDays } from "lucide-react";
+import { useTransactions } from "../hooks/useTransactions";
 import { Plus, Pencil, Trash2, Target, X } from "lucide-react";
 import type { FinancialGoal, GoalInput } from "../types";
+import BudgetForm from "../components/budgets/BudgetForm";
+import BudgetOverview from "../components/dashboard/BudgetOverview";
+import BudgetSummary from "../components/budgets/BudgetSummary";
+import BudgetForecast from "../components/budgets/BudgetForecast";
 
 interface GoalsProps {
   goals: FinancialGoal[];
@@ -54,6 +60,40 @@ export default function Goals({
   const [contributions, setContributions] = useState<
     Record<string, string>
   >({});
+
+  const { transactions } = useTransactions();
+
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const today = new Date();
+
+    return `${today.getFullYear()}-${String(
+      today.getMonth() + 1
+    ).padStart(2, "0")}`;
+  });
+
+  const monthlyTransactions = useMemo(() => {
+    return transactions.filter((transaction) => {
+      const date = transaction.date;
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return date.slice(0, 7) === selectedMonth;
+      }
+
+      const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
+
+      return match
+        ? `${match[3]}-${match[2]}` === selectedMonth
+        : false;
+    });
+  }, [transactions, selectedMonth]);
+
+  const monthlyIncome = monthlyTransactions
+    .filter((item) => item.type === "income")
+    .reduce((total, item) => total + item.amount, 0);
+
+  const monthlyExpenses = monthlyTransactions
+    .filter((item) => item.type === "expense")
+    .reduce((total, item) => total + item.amount, 0);
 
   function openNew() {
     setEditingId(null);
@@ -129,6 +169,78 @@ export default function Goals({
           Nova meta
         </button>
       </div>
+
+
+      <section className="space-y-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
+                <CalendarDays size={22} />
+              </div>
+
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  Histórico financeiro
+                </h3>
+                <p className="text-sm text-slate-500">
+                  Consulte receitas e despesas por mês.
+                </p>
+              </div>
+            </div>
+
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(event) =>
+                setSelectedMonth(event.target.value)
+              }
+              className="rounded-xl border border-slate-200 px-4 py-3"
+            />
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="min-w-0 rounded-xl bg-emerald-50 p-4">
+              <p className="text-sm text-emerald-700">
+                Receitas
+              </p>
+              <p className="mt-1 break-words text-xl font-bold text-emerald-700">
+                {currency(monthlyIncome)}
+              </p>
+            </div>
+
+            <div className="min-w-0 rounded-xl bg-red-50 p-4">
+              <p className="text-sm text-red-700">
+                Despesas
+              </p>
+              <p className="mt-1 break-words text-xl font-bold text-red-700">
+                {currency(monthlyExpenses)}
+              </p>
+            </div>
+
+            <div className="min-w-0 rounded-xl bg-blue-50 p-4">
+              <p className="text-sm text-blue-700">
+                Saldo do mês
+              </p>
+              <p className="mt-1 break-words text-xl font-bold text-blue-700">
+                {currency(monthlyIncome - monthlyExpenses)}
+              </p>
+            </div>
+          </div>
+
+          {monthlyTransactions.length === 0 && (
+            <p className="mt-4 text-sm text-slate-500">
+              Nenhuma movimentação encontrada para este mês.
+            </p>
+          )}
+        </div>
+
+        <BudgetSummary month={selectedMonth} />
+        <BudgetForm />
+        <BudgetOverview month={selectedMonth} />
+        <BudgetForecast month={selectedMonth} />
+      </section>
+
 
       {goals.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">

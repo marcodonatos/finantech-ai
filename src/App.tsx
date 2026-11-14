@@ -10,6 +10,7 @@ import { useGoals } from "./hooks/useGoals";
 
 import Investments from "./pages/Investments";
 import { useInvestments } from "./hooks/useInvestments";
+import Assistant from "./pages/Assistant";
 
 export default function App() {
   const [activePage, setActivePage] = useState("Dashboard");
@@ -65,6 +66,8 @@ export default function App() {
           onUpdate={updateInvestment}
           onDelete={deleteInvestment}
         />
+        ) : activePage === "Assistente IA" ? (
+        <Assistant />
       ) : (
         <section className="rounded-2xl border border-slate-200 bg-white p-8">
           <h2 className="text-xl font-bold text-slate-900">

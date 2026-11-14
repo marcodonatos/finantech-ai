@@ -12,16 +12,17 @@ import {
 
 import { useTransactions } from "../hooks/useTransactions";
 import { useNotifications } from "../hooks/useNotifications";
+import { useBudgetContext } from "../hooks/useBudgetContext";
 
 export default function NotificationCenter() {
   const { transactions } = useTransactions();
-
+  const { budgets } = useBudgetContext();
   const {
-    notifications,
-    unreadCount,
-    markAsRead,
-    markAllAsRead,
-  } = useNotifications(transactions);
+  notifications,
+  unreadCount,
+  markAsRead,
+  markAllAsRead,
+} = useNotifications(transactions, budgets);
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);

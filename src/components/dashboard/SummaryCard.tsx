@@ -37,15 +37,15 @@ export default function SummaryCard({
         <div className="shrink-0 rounded-xl bg-blue-50 p-3 text-blue-600">
           <Icon size={20} />
         </div>
-      </div>
+        </div>
 
-      <p
-        className={`mt-3 whitespace-nowrap text-xl font-bold tracking-tight tabular-nums xl:text-2xl ${valueColors[tone]}`}
-      >
-        {value}
-      </p>
+        <p
+          className={`mt-3 whitespace-nowrap text-xl font-bold tracking-tight tabular-nums xl:text-2xl ${valueColors[tone]}`}
+        >
+          {value}
+        </p>
 
-      <div className="mt-3 flex items-center justify-center gap-2">
+        <div className="mt-3 flex items-center justify-center gap-2">
         <TrendIcon
           size={15}
           className={

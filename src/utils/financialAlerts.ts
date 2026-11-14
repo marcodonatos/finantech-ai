@@ -1,6 +1,8 @@
 
 import type { Transaction } from "../types";
 import { calculateMonthlyComparison } from "./monthlyComparison";
+import type { Budget } from "../hooks/useBudgets";
+import { calculateBudgetProgress } from "./budgetCalculations";
 
 export interface FinancialAlert {
   id: string;
@@ -10,22 +12,23 @@ export interface FinancialAlert {
 }
 
 export function generateFinancialAlerts(
-  transactions: Transaction[]
-): FinancialAlert[] {
-  const alerts: FinancialAlert[] = [];
-  const today = new Date();
+    transactions: Transaction[],
+    budgets: Budget[] = []
+  ): FinancialAlert[] {
+      const alerts: FinancialAlert[] = [];
+      const today = new Date();
 
-    const monthKey = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, "0"),
-    ].join("-");
+      const monthKey = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      ].join("-");
 
-  if (transactions.length === 0) {
+    if (transactions.length === 0 && budgets.length === 0) {
     return [];
-  }
+    }
 
-  const comparison = calculateMonthlyComparison(transactions);
-  const { current, expensesChange } = comparison;
+      const comparison = calculateMonthlyComparison(transactions);
+      const { current, expensesChange } = comparison;
 
   // Alerta 1: despesas superiores às receitas
   if (current.expenses > current.income && current.expenses > 0) {
@@ -95,6 +98,38 @@ export function generateFinancialAlerts(
       });
     }
   }
+  const budgetProgress = calculateBudgetProgress(
+  budgets,
+  transactions,
+  monthKey
+);
+
+  budgetProgress.forEach((budget) => {
+    if (budget.status === "exceeded") {
+      alerts.push({
+        id: `budget-exceeded-${budget.id}`,
+        title: `Limite ultrapassado: ${budget.category}`,
+        description:
+          `Você gastou ${budget.percentage.toFixed(1)}% ` +
+          `do orçamento de ${budget.category}. ` +
+          `O limite foi ultrapassado em ` +
+          `${Math.abs(budget.remaining).toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+          })}.`,
+        severity: "danger",
+      });
+    } else if (budget.status === "warning") {
+      alerts.push({
+        id: `budget-warning-${budget.id}`,
+        title: `Atenção ao orçamento: ${budget.category}`,
+        description:
+          `Você já utilizou ${budget.percentage.toFixed(1)}% ` +
+          `do orçamento de ${budget.category}.`,
+        severity: "warning",
+      });
+    }
+  });
 
   // Mensagem positiva quando não há alertas
   if (alerts.length === 0) {
