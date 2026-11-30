@@ -1,5 +1,6 @@
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -7,26 +8,9 @@ import {
 } from "react";
 
 import type { Transaction } from "../types";
-
+import { useAuth } from "../hooks/useAuth";
+import { transactionService } from "../services/transactionService";
 import { TransactionsContext } from "./TransactionsContext";
-
-const STORAGE_KEY = "finantech-transactions";
-
-function loadTransactions(): Transaction[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (!saved) return [];
-
-    const parsed: unknown = JSON.parse(saved);
-
-    return Array.isArray(parsed)
-      ? (parsed as Transaction[])
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 interface TransactionsProviderProps {
   children: ReactNode;
@@ -35,46 +19,107 @@ interface TransactionsProviderProps {
 export function TransactionsProvider({
   children,
 }: TransactionsProviderProps) {
-  const [transactions, setTransactions] =
-    useState<Transaction[]>(loadTransactions);
+  const { user } = useAuth();
+
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshTransactions = useCallback(async () => {
+    if (!user) {
+      setTransactions([]);
+      setError(null);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await transactionService.list();
+      setTransactions(result);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao carregar movimentações."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(transactions)
-    );
-  }, [transactions]);
+    void refreshTransactions();
+  }, [refreshTransactions]);
 
-  function addTransaction(
+  async function addTransaction(
     data: Omit<Transaction, "id">
   ) {
-    const transaction: Transaction = {
-      ...data,
-      id: Date.now() + Math.floor(Math.random() * 100000),
-    };
+    setError(null);
 
-    setTransactions((previous) => [
-      transaction,
-      ...previous,
-    ]);
+    try {
+      const created = await transactionService.create(data);
+
+      setTransactions((previous) => [
+        created,
+        ...previous,
+      ]);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Erro ao cadastrar movimentação.";
+
+      setError(message);
+      throw err;
+    }
   }
 
-  function updateTransaction(updated: Transaction) {
-    setTransactions((previous) =>
-      previous.map((transaction) =>
-        transaction.id === updated.id
-          ? updated
-          : transaction
-      )
-    );
+  async function updateTransaction(updated: Transaction) {
+    setError(null);
+
+    try {
+      const saved = await transactionService.update(updated);
+
+      setTransactions((previous) =>
+        previous.map((transaction) =>
+          transaction.id === saved.id
+            ? saved
+            : transaction
+        )
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar movimentação.";
+
+      setError(message);
+      throw err;
+    }
   }
 
-  function deleteTransaction(id: number) {
-    setTransactions((previous) =>
-      previous.filter(
-        (transaction) => transaction.id !== id
-      )
-    );
+  async function deleteTransaction(id: string) {
+    setError(null);
+
+    try {
+      await transactionService.remove(id);
+
+      setTransactions((previous) =>
+        previous.filter(
+          (transaction) => transaction.id !== id
+        )
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Erro ao excluir movimentação.";
+
+      setError(message);
+      throw err;
+    }
   }
 
   const summary = useMemo(() => {
@@ -108,9 +153,12 @@ export function TransactionsProvider({
       value={{
         transactions,
         summary,
+        loading,
+        error,
         addTransaction,
         updateTransaction,
         deleteTransaction,
+        refreshTransactions,
       }}
     >
       {children}

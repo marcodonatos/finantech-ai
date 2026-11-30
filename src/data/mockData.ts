@@ -27,7 +27,7 @@ export const expenseData = [
 
 export const transactions: Transaction[] = [
   {
-    id: 1,
+    id: '1',
     description: "Salário mensal",
     category: "Renda",
     date: "03/11/2026",
@@ -35,7 +35,7 @@ export const transactions: Transaction[] = [
     type: "income",
   },
   {
-    id: 2,
+    id: '2',
     description: "Aluguel",
     category: "Moradia",
     date: "02/11/2026",
@@ -43,7 +43,7 @@ export const transactions: Transaction[] = [
     type: "expense",
   },
   {
-    id: 3,
+    id: '3',
     description: "Supermercado",
     category: "Alimentação",
     date: "02/11/2026",
@@ -51,7 +51,7 @@ export const transactions: Transaction[] = [
     type: "expense",
   },
   {
-    id: 4,
+    id: '4',
     description: "Academia",
     category: "Saúde",
     date: "01/11/2026",
@@ -59,7 +59,7 @@ export const transactions: Transaction[] = [
     type: "expense",
   },
   {
-    id: 5,
+    id: '5',
     description: "Freelance",
     category: "Renda extra",
     date: "01/11/2026",

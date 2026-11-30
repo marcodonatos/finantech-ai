@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { useTransactions } from "../hooks/useTransactions";
-import { Plus, Pencil, Trash2, Target, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Target } from "lucide-react";
 import type { FinancialGoal, GoalInput } from "../types";
 import BudgetForm from "../components/budgets/BudgetForm";
 import BudgetOverview from "../components/dashboard/BudgetOverview";
@@ -11,10 +11,12 @@ import BudgetForecast from "../components/budgets/BudgetForecast";
 
 interface GoalsProps {
   goals: FinancialGoal[];
-  onAdd: (data: GoalInput) => void;
-  onUpdate: (id: string, data: GoalInput) => void;
-  onDelete: (id: string) => void;
-  onContribute: (id: string, amount: number) => void;
+  loading?: boolean;
+  error?: string | null;
+  onAdd: (data: GoalInput) => Promise<void>;
+  onUpdate: (id: string, data: GoalInput) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+  onContribute: (id: string, amount: number) => Promise<void>;
 }
 
 const currency = (value: number) =>
@@ -49,6 +51,8 @@ function getMonthlySavings(goal: FinancialGoal) {
 
 export default function Goals({
   goals,
+  loading = false,
+  error = null,
   onAdd,
   onUpdate,
   onDelete,
@@ -57,10 +61,10 @@ export default function Goals({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<GoalInput>(initialForm);
-  const [contributions, setContributions] = useState<
-    Record<string, string>
-  >({});
-
+  const [contributions, setContributions] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const { transactions } = useTransactions();
 
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -96,12 +100,14 @@ export default function Goals({
     .reduce((total, item) => total + item.amount, 0);
 
   function openNew() {
-    setEditingId(null);
-    setForm(initialForm);
-    setShowForm(true);
-  }
+  setActionError(null);
+  setEditingId(null);
+  setForm(initialForm);
+  setShowForm(true);
+}
 
   function openEdit(goal: FinancialGoal) {
+    setActionError(null);
     setEditingId(goal.id);
     setForm({
       name: goal.name,
@@ -111,8 +117,10 @@ export default function Goals({
     setShowForm(true);
   }
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
+  async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (saving) return;
 
     const name = form.name.trim();
 
@@ -122,35 +130,108 @@ export default function Goals({
       form.targetAmount <= 0 ||
       !form.deadline
     ) {
+      setActionError("Preencha corretamente todos os campos.");
       return;
     }
 
-    const data = { ...form, name };
+    setSaving(true);
+    setActionError(null);
 
-    if (editingId !== null) {
-      onUpdate(editingId, data);
-    } else {
-      onAdd(data);
+    try {
+      const data: GoalInput = { ...form, name };
+
+      if (editingId !== null) {
+        await onUpdate(editingId, data);
+      } else {
+        await onAdd(data);
+      }
+
+      setShowForm(false);
+      setEditingId(null);
+      setForm(initialForm);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível salvar a meta."
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setShowForm(false);
-    setEditingId(null);
   }
 
-  function handleContribution(id: string) {
+  async function handleContribution(id: string) {
+    if (actionId !== null) return;
+
     const amount = Number(contributions[id]);
 
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setActionError("Informe uma contribuição válida.");
+      return;
+    }
 
-    onContribute(id, amount);
-    setContributions((previous) => ({
-      ...previous,
-      [id]: "",
-    }));
+    setActionId(id);
+    setActionError(null);
+
+    try {
+      await onContribute(id, amount);
+
+      setContributions((previous) => ({
+        ...previous,
+        [id]: "",
+      }));
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao registrar contribuição."
+      );
+    } finally {
+      setActionId(null);
+    }
   }
+
+  async function handleDelete(id: string) {
+    if (actionId !== null) return;
+
+    if (!window.confirm("Excluir esta meta?")) return;
+
+    setActionId(id);
+    setActionError(null);
+
+    try {
+      await onDelete(id);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao excluir meta."
+      );
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  
 
   return (
     <div className="space-y-6">
+
+      {loading && (
+        <p role="status" className="text-sm text-blue-600">
+          Carregando metas financeiras...
+        </p>
+      )}
+
+      {(error || actionError) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {actionError || error}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-900">
@@ -242,7 +323,7 @@ export default function Goals({
       </section>
 
 
-      {goals.length === 0 ? (
+      {!loading && !error && goals.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
           <Target className="mx-auto mb-4 text-blue-600" size={40} />
           <h3 className="font-bold text-slate-900">
@@ -252,7 +333,7 @@ export default function Goals({
             Crie sua primeira meta financeira para começar.
           </p>
         </div>
-      ) : (
+      ) : !loading && goals.length > 0 ? (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {goals.map((goal) => {
             const progress = Math.min(
@@ -292,13 +373,11 @@ export default function Goals({
                     </button>
 
                     <button
+                      type="button"
                       aria-label="Excluir meta"
-                      onClick={() => {
-                        if (window.confirm("Excluir esta meta?")) {
-                          onDelete(goal.id);
-                        }
-                      }}
-                      className="text-red-500"
+                      onClick={() => void handleDelete(goal.id)}
+                      disabled={actionId !== null}
+                      className="text-red-500 disabled:opacity-50"
                     >
                       <Trash2 size={18} />
                     </button>
@@ -360,13 +439,16 @@ export default function Goals({
                     className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   />
 
+                  
                   <button
-                    onClick={() => handleContribution(goal.id)}
-                    disabled={remaining === 0}
+                    type="button"
+                    onClick={() => void handleContribution(goal.id)}
+                    disabled={remaining === 0 || actionId !== null}
                     className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Adicionar
+                    {actionId === goal.id ? "Processando..." : "Adicionar"}
                   </button>
+
                 </div>
 
                 {remaining === 0 && (
@@ -378,7 +460,7 @@ export default function Goals({
             );
           })}
         </div>
-      )}
+      ) : null}
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
@@ -394,9 +476,10 @@ export default function Goals({
               <button
                 type="button"
                 aria-label="Fechar"
+                disabled={saving}
                 onClick={() => setShowForm(false)}
+                className="disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <X size={22} />
               </button>
             </div>
 
@@ -444,12 +527,15 @@ export default function Goals({
               />
             </label>
 
+            
             <button
               type="submit"
-              className="w-full rounded-xl bg-blue-600 p-3 font-semibold text-white hover:bg-blue-700"
+              disabled={saving}
+              className="w-full rounded-xl bg-blue-600 p-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Salvar meta
+              {saving ? "Salvando..." : "Salvar meta"}
             </button>
+
           </form>
         </div>
       )}

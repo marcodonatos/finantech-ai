@@ -1,0 +1,102 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+model User {
+  id               String        @id @default(uuid())
+  name             String
+  email            String        @unique
+  password         String
+
+  aiConsent        Boolean       @default(false)
+  aiConsentAt      DateTime?
+  aiConsentVersion String?
+
+  transactions     Transaction[]
+  budgets          Budget[]
+  goals            Goal[]
+  investments      Investment[]
+
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+
+model Transaction {
+  id          String   @id @default(uuid())
+  description String
+  category    String
+  amount      Decimal  @db.Decimal(14, 2)
+  type        String
+  date        DateTime @db.Date
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, date])
+}
+
+model Budget {
+  id       String  @id @default(uuid())
+  category String
+  limit    Decimal @db.Decimal(14, 2)
+  month    String
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, category, month])
+}
+
+model Goal {
+  id            String    @id @default(uuid())
+  title         String
+  targetAmount  Decimal   @db.Decimal(14, 2)
+  currentAmount Decimal   @default(0) @db.Decimal(14, 2)
+  deadline      DateTime? @db.Date
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+
+
+model Investment {
+  id           String   @id @default(uuid())
+  name         String
+  ticker       String
+  category     String
+  quantity     Decimal  @db.Decimal(18, 8)
+  averagePrice Decimal  @db.Decimal(14, 2)
+  currentPrice Decimal  @db.Decimal(14, 2)
+
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+}
+
+

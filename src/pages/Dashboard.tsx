@@ -9,9 +9,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { FinancialPeriod } from "../utils/financialFilters";
-import { filterTransactionsByPeriod } from "../utils/financialFilters";
 import { calculateFinancialSummary } from "../utils/financialCalculations";
-import { useTransactions } from "../hooks/useTransactions";
+import type { Transaction, FinancialGoal, Investment, } from "../types";
+import { Target, Landmark,} from "lucide-react";
+import { calculatePortfolio } from "../utils/investmentCalculations";
 import SummaryCard from "../components/dashboard/SummaryCard";
 import CashFlowChart from "../components/dashboard/CashFlowChart";
 import ExpenseChart from "../components/dashboard/ExpenseChart";
@@ -20,6 +21,8 @@ import FinancialInsights from "../components/dashboard/FinancialInsights";
 import MonthlyComparison from "../components/dashboard/MonthlyComparison";
 import FinancialAlerts from "../components/dashboard/FinancialAlerts";
 import BudgetOverview from "../components/dashboard/BudgetOverview";
+import { filterTransactionsByPeriod, normalizeFinancialDate, } from "../utils/financialFilters";
+import GoalsOverview from "../components/dashboard/GoalsOverview";
 
 const currency = (value: number) =>
   value.toLocaleString("pt-BR", {
@@ -27,8 +30,34 @@ const currency = (value: number) =>
     currency: "BRL",
   });
 
-export default function Dashboard() {
-  const { transactions } = useTransactions();
+interface DashboardProps {
+  transactions: Transaction[];
+  goals: FinancialGoal[];
+  investments: Investment[];
+  goalsLoading: boolean;
+  investmentsLoading: boolean;
+  goalsError: string | null;
+  investmentsError: string | null;
+  transactionsLoading: boolean;
+  transactionsError: string | null;
+  onRefreshTransactions: () => Promise<void>;
+}
+
+
+export default function Dashboard({
+  transactions,
+  transactionsLoading,
+  transactionsError,
+  onRefreshTransactions,
+  goals,
+  investments,
+  goalsLoading,
+  investmentsLoading,
+  goalsError,
+  investmentsError,
+}: DashboardProps) {
+
+
 
   const [period, setPeriod] =
     useState<FinancialPeriod>("6m");
@@ -39,36 +68,74 @@ export default function Dashboard() {
     [transactions, period]
   );
 
-  // Calcula os indicadores com base nas movimentações filtradas
+  // Calcula os indicadores financeiros
   const summary = useMemo(
     () => calculateFinancialSummary(filteredTransactions),
     [filteredTransactions]
   );
 
-  // Exibe as movimentações mais recentes primeiro
+  // Ordena as movimentações mais recentes
   const recentTransactions = useMemo(
     () =>
       [...filteredTransactions]
-        .sort((a, b) => {
-          const parseDate = (date: string) => {
-            const [day, month, year] = date.split("/").map(Number);
-            return new Date(year, month - 1, day).getTime();
-          };
-
-          return parseDate(b.date) - parseDate(a.date);
-        })
+        .sort((a, b) =>
+          normalizeFinancialDate(b.date).localeCompare(
+            normalizeFinancialDate(a.date)
+          )
+        )
         .slice(0, 5),
     [filteredTransactions]
   );
 
+  // Identifica o mês atual para os orçamentos
   const today = new Date();
 
-const currentMonth = `${today.getFullYear()}-${String(
-  today.getMonth() + 1
-).padStart(2, "0")}`;
+  const currentMonth = `${today.getFullYear()}-${String(
+    today.getMonth() + 1
+  ).padStart(2, "0")}`;
+
+
+const portfolio = useMemo(
+  () => calculatePortfolio(investments),
+  [investments]
+);
+
+const totalGoals = goals.length;
+
 
   return (
     <div className="space-y-6">
+
+      {transactionsLoading && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700"
+        >
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
+
+          Carregando suas informações financeiras...
+        </div>
+      )}
+
+      {transactionsError && !transactionsLoading && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4"
+        >
+          <p className="text-sm text-red-700">
+            {transactionsError}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => void onRefreshTransactions()}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* Título */}
       <section>
         <h2 className="text-2xl font-bold text-slate-900">
@@ -107,42 +174,117 @@ const currentMonth = `${today.getFullYear()}-${String(
         </select>
       </div>
 
+
       {/* Indicadores financeiros */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {transactionsLoading || transactionsError ? (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {["Carteira", "Receitas", "Despesas", "Taxa de economia"].map(
+            (title) => (
+              <div
+                key={title}
+                className="animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+              >
+                <p className="text-sm text-slate-500">
+                  {title}
+                </p>
+
+                <div className="mt-4 h-8 w-32 rounded-lg bg-slate-200" />
+
+                <div className="mt-3 h-3 w-24 rounded bg-slate-100" />
+              </div>
+            )
+          )}
+        </section>
+      ) : (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard
+            title="Carteira"
+            value={currency(summary.balance)}
+            description="Saldo atual"
+            icon={Wallet}
+            tone={summary.balance >= 0 ? "positive" : "negative"}
+          />
+
+          <SummaryCard
+            title="Receitas"
+            value={currency(summary.income)}
+            description="Entradas"
+            icon={TrendingUp}
+            tone="neutral"
+          />
+
+          <SummaryCard
+            title="Despesas"
+            value={currency(summary.expenses)}
+            description="Saídas"
+            icon={TrendingDown}
+            positive={false}
+            tone="negative"
+          />
+
+          <SummaryCard
+            title="Taxa de economia"
+            value={`${summary.savingsRate.toFixed(1)}%`}
+            description="Saldo percentual"
+            icon={PiggyBank}
+            positive={summary.savingsRate >= 0}
+            tone={
+              summary.savingsRate >= 0
+                ? "positive"
+                : "negative"
+            }
+          />
+        </section>
+      )}
+
+      {/* Patrimônio e metas */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <SummaryCard
-          title="Carteira"
-          value={currency(summary.balance)}
-          description="Saldo atual"
-          icon={Wallet}
-          tone={summary.balance >= 0 ? "positive" : "negative"}
+          title="Patrimônio investido"
+          value={
+            investmentsLoading
+              ? "Carregando..."
+              : currency(portfolio.currentValue)
+          }
+          description={
+            investmentsLoading
+              ? "Consultando investimentos"
+              : `Rentabilidade: ${portfolio.profitability.toFixed(2)}% | Resultado: ${currency(portfolio.profit)}`
+          }
+          icon={Landmark}
+          tone={
+            portfolio.profit >= 0 ? "positive" : "negative"
+          }
         />
 
         <SummaryCard
-          title="Receitas"
-          value={currency(summary.income)}
-          description="Entradas"
-          icon={TrendingUp}
+          title="Metas financeiras"
+          value={
+            goalsLoading
+              ? "Carregando..."
+              : String(totalGoals)
+          }
+          description="Metas cadastradas"
+          icon={Target}
           tone="neutral"
         />
-
-        <SummaryCard
-          title="Despesas"
-          value={currency(summary.expenses)}
-          description="Saídas"
-          icon={TrendingDown}
-          positive={false}
-          tone="negative"
-        />
-
-        <SummaryCard
-          title="Taxa de economia"
-          value={`${summary.savingsRate.toFixed(1)}%`}
-          description="Saldo Percentual"
-          icon={PiggyBank}
-          positive={summary.savingsRate >= 0}
-          tone={summary.savingsRate >= 0 ? "positive" : "negative"}
-        />
       </section>
+
+      {(investmentsError || goalsError) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {investmentsError && (
+            <p>Investimentos: {investmentsError}</p>
+          )}
+
+          {goalsError && (
+            <p>Metas: {goalsError}</p>
+          )}
+        </div>
+      )}
+
 
       {/* Gráficos */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -152,6 +294,9 @@ const currentMonth = `${today.getFullYear()}-${String(
       </section>
 
       <BudgetOverview month={currentMonth} />
+
+      {/* Progresso das metas financeiras */}
+      <GoalsOverview goals={goals} loading={goalsLoading} error={goalsError} />
 
       {/* Comparativo mensal */}
       <MonthlyComparison transactions={transactions} />

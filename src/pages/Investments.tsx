@@ -35,12 +35,22 @@ import MarketOverview from "../components/market/MarketOverview";
 
 import MarketHistoryChart from "../components/market/MarketHistoryChart";
 
+
 interface InvestmentsProps {
   investments: Investment[];
-  onAdd: (data: InvestmentInput) => void;
-  onUpdate: (id: string, data: InvestmentInput) => void;
-  onDelete: (id: string) => void;
+  loading?: boolean;
+  error?: string | null;
+
+  onAdd: (data: InvestmentInput) => Promise<void>;
+
+  onUpdate: (
+    id: string,
+    data: InvestmentInput
+  ) => Promise<void>;
+
+  onDelete: (id: string) => Promise<void>;
 }
+
 
 const categories: InvestmentCategory[] = [
   "Renda fixa",
@@ -75,15 +85,34 @@ const initialForm: InvestmentInput = {
   currentPrice: 0,
 };
 
+
 export default function Investments({
   investments,
+  loading = false,
+  error = null,
   onAdd,
   onUpdate,
   onDelete,
 }: InvestmentsProps) {
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<InvestmentInput>(initialForm);
+
+  const [editingId, setEditingId] =
+    useState<string | null>(null);
+
+  const [form, setForm] =
+    useState<InvestmentInput>(initialForm);
+
+  const [saving, setSaving] = useState(false);
+
+  const [deletingId, setDeletingId] =
+    useState<string | null>(null);
+
+  const [actionError, setActionError] =
+    useState<string | null>(null);
+
+  const [success, setSuccess] =
+    useState<string | null>(null);
+
 
   const portfolio = calculatePortfolio(investments);
   const allocation = calculateAllocation(investments);
@@ -107,39 +136,116 @@ export default function Investments({
     setShowForm(true);
   }
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  
+async function save(
+  event: React.FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
 
-    const data = {
-      ...form,
-      name: form.name.trim(),
-      ticker: form.ticker.trim().toUpperCase(),
-    };
+  if (saving) return;
 
-    if (
-      !data.name ||
-      !Number.isFinite(data.quantity) ||
-      data.quantity <= 0 ||
-      !Number.isFinite(data.averagePrice) ||
-      data.averagePrice < 0 ||
-      !Number.isFinite(data.currentPrice) ||
-      data.currentPrice < 0
-    ) {
-      return;
-    }
+  setActionError(null);
+  setSuccess(null);
 
-    if (editingId) {
-      onUpdate(editingId, data);
+  const data: InvestmentInput = {
+    ...form,
+    name: form.name.trim(),
+    ticker: form.ticker.trim().toUpperCase(),
+  };
+
+  if (
+    !data.name ||
+    !Number.isFinite(data.quantity) ||
+    data.quantity <= 0 ||
+    !Number.isFinite(data.averagePrice) ||
+    data.averagePrice < 0 ||
+    !Number.isFinite(data.currentPrice) ||
+    data.currentPrice < 0
+  ) {
+    setActionError(
+      "Preencha corretamente os dados do investimento."
+    );
+    return;
+  }
+
+  setSaving(true);
+
+  try {
+    if (editingId !== null) {
+      await onUpdate(editingId, data);
+      setSuccess("Investimento atualizado com sucesso!");
     } else {
-      onAdd(data);
+      await onAdd(data);
+      setSuccess("Investimento cadastrado com sucesso!");
     }
 
     setShowForm(false);
     setEditingId(null);
+    setForm(initialForm);
+  } catch (err) {
+    setActionError(
+      err instanceof Error
+        ? err.message
+        : "Não foi possível salvar o investimento."
+    );
+  } finally {
+    setSaving(false);
   }
+}
+
+async function handleDelete(id: string) {
+  if (deletingId !== null) return;
+
+  if (!window.confirm("Excluir investimento?")) {
+    return;
+  }
+
+  setDeletingId(id);
+  setActionError(null);
+  setSuccess(null);
+
+  try {
+    await onDelete(id);
+    setSuccess("Investimento excluído com sucesso!");
+  } catch (err) {
+    setActionError(
+      err instanceof Error
+        ? err.message
+        : "Não foi possível excluir o investimento."
+    );
+  } finally {
+    setDeletingId(null);
+  }
+}
+
 
   return (
     <div className="space-y-6">
+
+      {loading && (
+        <p role="status" className="text-sm text-blue-600">
+          Carregando investimentos...
+        </p>
+      )}
+
+      {(error || actionError) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {actionError || error}
+        </div>
+      )}
+
+      {success && (
+        <p
+          role="status"
+          className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+        >
+          {success}
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-900">
@@ -274,7 +380,7 @@ export default function Investments({
           Meus ativos
         </h3>
 
-        {investments.length === 0 ? (
+        {!loading && investments.length === 0 ? (
           <p className="py-8 text-center text-slate-500">
             Nenhum investimento cadastrado.
           </p>
@@ -321,17 +427,17 @@ export default function Investments({
                           <Pencil size={18} />
                         </button>
 
+                        
                         <button
+                          type="button"
                           aria-label={`Excluir ${item.name}`}
-                          onClick={() => {
-                            if (window.confirm("Excluir investimento?")) {
-                              onDelete(item.id);
-                            }
-                          }}
-                          className="text-red-500"
+                          disabled={deletingId !== null}
+                          onClick={() => void handleDelete(item.id)}
+                          className="text-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Trash2 size={18} />
                         </button>
+
                       </div>
                     </td>
                   </tr>
@@ -465,13 +571,20 @@ export default function Investments({
               Os preços são informados manualmente e não representam
               cotações de mercado em tempo real.
             </p>
+              {actionError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {actionError}
+                </p>
+              )}
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-blue-600 p-3 font-semibold text-white hover:bg-blue-700"
+              disabled={saving}
+              className="w-full rounded-xl bg-blue-600 p-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Salvar investimento
+              {saving ? "Salvando..." : "Salvar investimento"}
             </button>
+
           </form>
         </div>
       )}

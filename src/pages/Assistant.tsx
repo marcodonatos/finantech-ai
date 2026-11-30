@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bot,
   Send,
@@ -8,15 +7,26 @@ import {
   TrendingUp,
   Wallet,
   Lightbulb,
+  Loader2,
+  AlertCircle,
+  Plus,
 } from "lucide-react";
-
-import { useTransactions } from "../hooks/useTransactions";
+import ReactMarkdown from "react-markdown";
+import AIConsentCard from "../components/assistant/AIConsentCard";
+import { getAIConsent, acceptAIConsent, revokeAIConsent, type AIConsent } from "../services/aiConsentService";
 
 interface Message {
-  id: number;
+  id: string;
   role: "assistant" | "user";
   content: string;
 }
+
+interface AssistantResponse {
+  reply: string;
+}
+
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:3001";
 
 const suggestions = [
   "Como estão minhas finanças?",
@@ -25,178 +35,305 @@ const suggestions = [
   "Como posso economizar?",
 ];
 
-const currency = (value: number) =>
-  value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-
-function getMonth(date: string): string | null {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return date.slice(0, 7);
-  }
-
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
-
-  return match ? `${match[3]}-${match[2]}` : null;
-}
+const initialMessage: Message = {
+  id: "welcome",
+  role: "assistant",
+  content:
+    "Olá! Sou o assistente financeiro do FinanTech AI, agora integrado ao Google Gemini. Posso analisar suas movimentações e ajudar você a organizar melhor suas finanças. Como posso ajudar?",
+};
 
 export default function Assistant() {
-  const { transactions } = useTransactions();
-
   const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 1,
-      role: "assistant",
-      content:
-        "Olá! Sou o assistente financeiro do FinanTech AI. Posso analisar suas movimentações e ajudar você a entender melhor seus gastos.",
-    },
+    initialMessage,
   ]);
 
   const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function generateResponse(question: string): string {
-    const today = new Date();
+  const [consent, setConsent] = useState<AIConsent | null>(null);
+  const [consentLoading, setConsentLoading] = useState(true);
+  const [consentError, setConsentError] = useState<string | null>(null);
+  const consentBusy = useRef(false);
 
-    const currentMonth = `${today.getFullYear()}-${String(
-      today.getMonth() + 1
-    ).padStart(2, "0")}`;
-
-    const monthlyTransactions = transactions.filter(
-      (item) => getMonth(item.date) === currentMonth
-    );
-
-    const income = monthlyTransactions
-      .filter((item) => item.type === "income")
-      .reduce((total, item) => total + item.amount, 0);
-
-    const expenses = monthlyTransactions
-      .filter((item) => item.type === "expense")
-      .reduce((total, item) => total + item.amount, 0);
-
-    const balance = income - expenses;
-
-    const expensesByCategory = monthlyTransactions
-      .filter((item) => item.type === "expense")
-      .reduce<Record<string, number>>((acc, item) => {
-        acc[item.category] =
-          (acc[item.category] ?? 0) + item.amount;
-
-        return acc;
-      }, {});
-
-    const largestCategory = Object.entries(
-      expensesByCategory
-    ).sort((a, b) => b[1] - a[1])[0];
-
-    const normalized = question
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
-
-    if (monthlyTransactions.length === 0) {
-      return "Ainda não encontrei movimentações neste mês. Cadastre receitas e despesas para receber análises financeiras.";
+  async function refreshConsent() {
+    if (consentBusy.current) return;
+    consentBusy.current = true;
+    setConsentLoading(true);
+    setConsentError(null);
+    setConsent(null);
+    try {
+      setConsent(await getAIConsent());
+    } catch (err) {
+      setConsentError(err instanceof Error ? err.message : "Não foi possível consultar a autorização.");
+    } finally {
+      consentBusy.current = false;
+      setConsentLoading(false);
     }
-
-    if (
-      normalized.includes("maior categoria") ||
-      normalized.includes("categoria de gastos")
-    ) {
-      return largestCategory
-        ? `Sua maior categoria de despesas neste mês é ${largestCategory[0]}, com ${currency(largestCategory[1])}.`
-        : "Você ainda não registrou despesas neste mês.";
-    }
-
-    if (
-      normalized.includes("quanto gastei") ||
-      normalized.includes("despesas")
-    ) {
-      return `Você registrou ${currency(expenses)} em despesas neste mês.`;
-    }
-
-    if (
-      normalized.includes("economizar") ||
-      normalized.includes("economia")
-    ) {
-      if (!largestCategory) {
-        return "Comece registrando suas despesas para identificar oportunidades de economia.";
-      }
-
-      return `Uma possibilidade é revisar os gastos com ${largestCategory[0]}, que somam ${currency(largestCategory[1])} neste mês. Avalie quais despesas são essenciais antes de definir cortes.`;
-    }
-
-    if (
-      normalized.includes("financas") ||
-      normalized.includes("saldo") ||
-      normalized.includes("receitas")
-    ) {
-      return (
-        `Neste mês, suas receitas somam ${currency(income)}, ` +
-        `suas despesas são ${currency(expenses)} e ` +
-        `seu saldo é ${currency(balance)}. ` +
-        (balance >= 0
-          ? "Até agora, suas receitas cobrem suas despesas."
-          : "Suas despesas ultrapassam suas receitas. Vale revisar seu orçamento.")
-      );
-    }
-
-    return "Posso ajudar com o resumo das suas finanças, despesas do mês, maior categoria de gastos e sugestões de economia. Escolha uma das perguntas sugeridas.";
   }
 
-  function sendMessage(text: string) {
+  useEffect(() => {
+    void refreshConsent();
+  }, []);
+
+  async function handleAccept() {
+    if (!consent || consentBusy.current) return;
+    consentBusy.current = true;
+    setConsentLoading(true);
+    setConsentError(null);
+    try {
+      setConsent(await acceptAIConsent(consent.currentVersion));
+    } catch (err) {
+      setConsentError(err instanceof Error ? err.message : "Não foi possível autorizar.");
+    } finally {
+      consentBusy.current = false;
+      setConsentLoading(false);
+    }
+  }
+
+  async function handleRevoke() {
+    if (sendingRef.current || consentBusy.current) return;
+    if (!window.confirm("Revogar a autorização e limpar a conversa?")) return;
+    consentBusy.current = true;
+    setConsentLoading(true);
+    setConsentError(null);
+    setMessages([initialMessage]);
+    setInput("");
+    setError(null);
+    try {
+      setConsent(await revokeAIConsent());
+    } catch (err) {
+      setConsent(null);
+      setConsentError(err instanceof Error ? err.message : "Não foi possível revogar a autorização.");
+    } finally {
+      consentBusy.current = false;
+      setConsentLoading(false);
+    }
+  }
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const sendingRef = useRef(false);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "end",
+    });
+  }, [messages, loading]);
+
+  function startNewConversation() {
+    if (sendingRef.current) return;
+    setMessages([initialMessage]);
+    setInput("");
+    setError(null);
+  }
+
+  async function sendMessage(text: string) {
     const question = text.trim();
 
-    if (!question) return;
+    if (!question || sendingRef.current || consentBusy.current || !consent?.accepted) {
+      return;
+    }
 
-    const response = generateResponse(question);
+    if (question.length > 1000) {
+      setError("A pergunta deve ter no máximo 1000 caracteres.");
+      return;
+    }
+
+    const token = sessionStorage.getItem(
+      "finantech-auth-token"
+    );
+
+    if (!token) {
+      setError(
+        "Sua sessão não foi encontrada. Faça login novamente."
+      );
+      return;
+    }
+
+    // Somente mensagens anteriores; exclui a saudação local.
+    const history = messages
+      .filter((message) => message.id !== "welcome")
+      .slice(-10)
+      .map(({ role, content }) => ({
+        role,
+        content: content.trim().slice(0, 8000),
+      }));
+
+    sendingRef.current = true;
+    setLoading(true);
+    setError(null);
+    setInput("");
+
+    const userMessage: Message = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content: question,
+    };
 
     setMessages((previous) => [
       ...previous,
-      {
-        id: Date.now(),
-        role: "user",
-        content: question,
-      },
-      {
-        id: Date.now() + 1,
-        role: "assistant",
-        content: response,
-      },
+      userMessage,
     ]);
 
-    setInput("");
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/assistant/chat`,
+        {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            message: question,
+            history,
+          }),
+        }
+      );
+
+      const data: Partial<AssistantResponse> & {
+        message?: string;
+        code?: string;
+      } = await response.json();
+
+      if (response.status === 403 && data.code === "AI_CONSENT_REQUIRED") {
+        setMessages([initialMessage]);
+        setInput("");
+        await refreshConsent();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data.message ||
+            "Não foi possível consultar o assistente."
+        );
+      }
+
+      if (
+        typeof data.reply !== "string" ||
+        !data.reply.trim()
+      ) {
+        throw new Error(
+          "O assistente retornou uma resposta vazia."
+        );
+      }
+
+      const assistantMessage: Message = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: data.reply,
+      };
+
+      setMessages((previous) => [
+        ...previous,
+        assistantMessage,
+      ]);
+    } catch (err) {
+      const message =
+        controller.signal.aborted
+          ? "O assistente demorou mais que o esperado para responder. Tente novamente."
+          : err instanceof Error
+          ? err.message
+          : "Ocorreu um erro inesperado.";
+
+      setError(
+        message === "Failed to fetch"
+          ? "Não foi possível conectar ao backend. Verifique se a API está funcionando."
+          : message
+      );
+
+      // Remove a mensagem que falhou para não duplicar no reenvio.
+      setMessages((previous) =>
+        previous.filter((item) => item.id !== userMessage.id)
+      );
+      // Mantém a pergunta no campo para permitir nova tentativa
+      setInput(question);
+    } finally {
+      sendingRef.current = false;
+      setLoading(false);
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  if (!consent) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        {consentLoading ? (
+          <p role="status">Verificando autorização...</p>
+        ) : (
+          <>
+            <p role="alert" className="text-red-700">{consentError || "Não foi possível verificar a autorização."}</p>
+            <button type="button" onClick={() => void refreshConsent()} className="mt-4 rounded-xl bg-blue-600 px-4 py-2 text-white">Tentar novamente</button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (!consent.accepted) {
+    return <AIConsentCard key={consent.currentVersion} version={consent.currentVersion} loading={consentLoading} error={consentError} onAccept={handleAccept} />;
   }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+      {/* Cabeçalho da página */}
       <div>
         <h2 className="text-2xl font-bold text-slate-900">
           Assistente Financeiro
         </h2>
+
         <p className="mt-1 text-sm text-slate-500">
-          Entenda seus gastos e descubra oportunidades de economia.
+          Converse com nossa IA e descubra oportunidades
+          para melhorar sua vida financeira.
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+        <span className="text-sm text-emerald-700">Autorização concedida</span>
+        <button type="button" disabled={loading || consentLoading} onClick={() => void handleRevoke()} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 disabled:opacity-50">{consentLoading ? "Aguarde..." : "Revogar autorização"}</button>
+      </div>
+      {/* Chat */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {/* Cabeçalho do chat */}
         <div className="flex items-center gap-3 border-b border-slate-100 p-5">
           <div className="rounded-xl bg-blue-600 p-3 text-white">
             <Bot size={24} />
           </div>
 
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="font-bold text-slate-900">
               FinanTech Assistant
             </h3>
+
             <p className="text-xs text-slate-500">
-              Análises automáticas dos seus dados financeiros
+              Assistente financeiro com Google Gemini
             </p>
           </div>
 
-          <Sparkles className="ml-auto text-blue-500" size={20} />
+          <button
+            type="button"
+            onClick={startNewConversation}
+            disabled={loading || consentLoading}
+            aria-label="Nova conversa"
+            title="Nova conversa"
+            className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 p-2 text-sm font-medium text-blue-600 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+          >
+            <Plus size={18} />
+            <span className="hidden sm:inline">Nova conversa</span>
+          </button>
         </div>
 
-        <div className="h-[420px] space-y-5 overflow-y-auto p-5">
+        {/* Histórico de mensagens */}
+        <div
+          className="h-[420px] space-y-5 overflow-y-auto p-5"
+          aria-live="polite"
+        >
           {messages.map((message) => (
             <div
               key={message.id}
@@ -221,45 +358,147 @@ export default function Assistant() {
               </div>
 
               <div
-                className={`max-w-[85%] rounded-2xl p-4 text-sm leading-relaxed ${
+                className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl p-4 text-sm leading-relaxed ${
                   message.role === "assistant"
                     ? "bg-slate-100 text-slate-800"
                     : "bg-blue-600 text-white"
                 }`}
               >
-                {message.content}
+                
+                {message.role === "assistant" ? (
+                  <ReactMarkdown
+                    skipHtml
+                    disallowedElements={["img"]}
+                    components={{
+                      p: ({ children }) => (
+                        <p className="mb-2 last:mb-0">
+                          {children}
+                        </p>
+                      ),
+                      strong: ({ children }) => (
+                        <strong className="font-bold text-slate-900">
+                          {children}
+                        </strong>
+                      ),
+                      ul: ({ children }) => (
+                        <ul className="mb-2 list-disc space-y-1 pl-5">
+                          {children}
+                        </ul>
+                      ),
+                      ol: ({ children }) => (
+                        <ol className="mb-2 list-decimal space-y-1 pl-5">
+                          {children}
+                        </ol>
+                      ),
+                      li: ({ children }) => (
+                        <li>{children}</li>
+                      ),
+                      h1: ({ children }) => (
+                        <h4 className="mb-2 text-lg font-bold">
+                          {children}
+                        </h4>
+                      ),
+                      h2: ({ children }) => (
+                        <h4 className="mb-2 text-base font-bold">
+                          {children}
+                        </h4>
+                      ),
+                      h3: ({ children }) => (
+                        <h4 className="mb-2 font-bold">
+                          {children}
+                        </h4>
+                      ),
+                    }}
+                  >
+                    {message.content}
+                  </ReactMarkdown>
+                ) : (
+                  message.content
+                )}
+
               </div>
             </div>
           ))}
+
+          {/* Indicador de carregamento */}
+          {loading && (
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-blue-600">
+                <Bot size={18} />
+              </div>
+
+              <div className="flex items-center gap-2 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
+                <Loader2
+                  size={17}
+                  className="animate-spin text-blue-600"
+                />
+                Analisando sua pergunta...
+              </div>
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
         </div>
 
+        {/* Mensagem de erro */}
+        {error && (
+          <div
+            role="alert"
+            className="mx-4 mb-2 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
+            <AlertCircle
+              size={18}
+              className="mt-0.5 shrink-0"
+            />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Campo de envio */}
         <div className="border-t border-slate-100 p-4">
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              sendMessage(input);
+              void sendMessage(input);
             }}
             className="flex gap-3"
           >
             <input
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) =>
+                setInput(event.target.value)
+              }
+              maxLength={1000}
+              disabled={loading || consentLoading}
               placeholder="Pergunte sobre suas finanças..."
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500 disabled:bg-slate-50"
             />
 
             <button
               type="submit"
-              disabled={!input.trim()}
-              className="rounded-xl bg-blue-600 px-4 text-white hover:bg-blue-700 disabled:opacity-50"
+              disabled={!input.trim() || loading || consentLoading}
+              className="flex items-center justify-center rounded-xl bg-blue-600 px-4 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Enviar mensagem"
             >
-              <Send size={20} />
+              {loading ? (
+                <Loader2
+                  size={20}
+                  className="animate-spin"
+                />
+              ) : (
+                <Send size={20} />
+              )}
             </button>
           </form>
+
+          <p className="mt-2 text-center text-xs text-slate-400">
+            As respostas são educativas e não substituem
+            orientação financeira profissional.
+          </p>
         </div>
       </div>
 
+      {/* Perguntas sugeridas */}
       <div>
         <h3 className="mb-3 font-semibold text-slate-900">
           Perguntas sugeridas
@@ -277,10 +516,18 @@ export default function Assistant() {
             return (
               <button
                 key={suggestion}
-                onClick={() => sendMessage(suggestion)}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left text-sm text-slate-700 transition hover:border-blue-400 hover:bg-blue-50"
+                type="button"
+                disabled={loading || consentLoading}
+                onClick={() => {
+                  void sendMessage(suggestion);
+                }}
+                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left text-sm text-slate-700 transition hover:border-blue-400 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Icon size={19} className="text-blue-600" />
+                <Icon
+                  size={19}
+                  className="shrink-0 text-blue-600"
+                />
+
                 {suggestion}
               </button>
             );

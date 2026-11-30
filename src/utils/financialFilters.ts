@@ -1,7 +1,25 @@
 
 import type { Transaction, Summary } from "../types";
+import { calculateFinancialSummary } from "./financialCalculations";
 
 export type FinancialPeriod = "month" | "3m" | "6m" | "all";
+
+// Converte datas brasileiras ou ISO para AAAA-MM-DD
+export function normalizeFinancialDate(
+  date: string
+): string {
+  if (/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(date)) {
+    return date.slice(0, 10);
+  }
+
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(date)) {
+    const [day, month, year] = date.split("/");
+
+    return `${year}-${month}-${day}`;
+  }
+
+  return "";
+}
 
 export function filterTransactionsByPeriod(
   transactions: Transaction[],
@@ -38,29 +56,16 @@ export function filterTransactionsByPeriod(
     "01",
   ].join("-");
 
-  return transactions.filter(
-    (transaction) =>
-      transaction.date >= startKey &&
-      transaction.date < endKey
-  );
+  return transactions.filter((transaction) => {
+    const date = normalizeFinancialDate(transaction.date);
+
+    return date >= startKey && date < endKey;
+  });
 }
 
+// Reutiliza o cálculo financeiro centralizado
 export function calculateSummary(
   transactions: Transaction[]
 ): Summary {
-  const income = transactions
-    .filter((transaction) => transaction.type === "income")
-    .reduce((total, transaction) => total + transaction.amount, 0);
-
-  const expenses = transactions
-    .filter((transaction) => transaction.type === "expense")
-    .reduce((total, transaction) => total + transaction.amount, 0);
-
-  return {
-    income,
-    expenses,
-    balance: income - expenses,
-    savingsRate:
-      income > 0 ? ((income - expenses) / income) * 100 : 0,
-  };
+  return calculateFinancialSummary(transactions);
 }

@@ -4,13 +4,21 @@ import type { Budget } from "../hooks/useBudgets";
 
 export interface BudgetsContextType {
   budgets: Budget[];
+  loading: boolean;
+  error: string | null;
+
+  loadBudgets: () => Promise<void>;
+
   saveBudget: (
     category: string,
     limit: number,
     month: string
-  ) => void;
-  deleteBudget: (id: string) => void;
+  ) => Promise<void>;
+
+  deleteBudget: (id: string) => Promise<void>;
 }
 
 export const BudgetsContext =
-  createContext<BudgetsContextType | undefined>(undefined);
+  createContext<BudgetsContextType | undefined>(
+    undefined
+  );

@@ -21,12 +21,16 @@ const incomeCategories = [
   "Outros",
 ];
 
+
 interface Props {
   transactions: Transaction[];
-  onAdd: (data: TransactionData) => void;
-  onUpdate: (data: Transaction) => void;
-  onDelete: (id: number) => void;
+  onAdd: (
+    data: Omit<Transaction, "id">
+  ) => Promise<void>;
+  onUpdate: (data: Transaction) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }
+
 
 const initialForm: TransactionData = {
   description: "",
@@ -49,7 +53,7 @@ export default function Transactions({
   onDelete,
 }: Props) {
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<TransactionData>(initialForm);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -90,29 +94,43 @@ export default function Transactions({
     setShowForm(true);
   }
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  
+async function save(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (!form.description.trim() || !Number.isFinite(form.amount) ||
-        form.amount <= 0 || !form.date) {
-      return;
-    }
+  if (
+    !form.description.trim() ||
+    !Number.isFinite(form.amount) ||
+    form.amount <= 0 ||
+    !form.date
+  ) {
+    return;
+  }
 
-    const data = {
-      ...form,
-      description: form.description.trim(),
-      amount: Number(form.amount),
-    };
+  const data = {
+    ...form,
+    description: form.description.trim(),
+    amount: Number(form.amount),
+  };
 
+  try {
     if (editingId !== null) {
-      onUpdate({ ...data, id: editingId });
+      await onUpdate({ ...data, id: editingId });
     } else {
-      onAdd(data);
+      await onAdd(data);
     }
 
     setShowForm(false);
     setEditingId(null);
+  } catch (error) {
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Erro ao salvar movimentação."
+    );
   }
+}
+
 
   return (
     <div className="space-y-6">
@@ -190,17 +208,29 @@ export default function Transactions({
                     >
                       <Pencil size={18} />
                     </button>
+                    
                     <button
                       aria-label="Excluir movimentação"
-                      onClick={() => {
-                        if (window.confirm("Excluir esta movimentação?")) {
-                          onDelete(transaction.id);
+                      onClick={async () => {
+                        if (!window.confirm("Excluir esta movimentação?")) {
+                          return;
+                        }
+
+                        try {
+                          await onDelete(transaction.id);
+                        } catch (error) {
+                          alert(
+                            error instanceof Error
+                              ? error.message
+                              : "Erro ao excluir movimentação."
+                          );
                         }
                       }}
                       className="text-red-500"
                     >
                       <Trash2 size={18} />
                     </button>
+
                   </div>
                 </td>
               </tr>

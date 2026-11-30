@@ -1,70 +1,175 @@
 
-import { useEffect, useState } from "react";
-import type { FinancialGoal, GoalInput } from "../types";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-const STORAGE_KEY = "finantech-goals";
+import type {
+  FinancialGoal,
+  GoalInput,
+} from "../types";
 
-function loadGoals(): FinancialGoal[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : [];
-  } catch {
-    return [];
-  }
-}
+import { goalService } from "../services/goalService";
+import { useAuth } from "./useAuth";
 
 export function useGoals() {
-  const [goals, setGoals] = useState<FinancialGoal[]>(loadGoals);
+  // Hooks sempre no nível principal
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  const [goals, setGoals] = useState<FinancialGoal[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const requestVersion = useRef(0);
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
+
+  const loadGoals = useCallback(async () => {
+    const requestedUserId = userId;
+    const version = ++requestVersion.current;
+
+    if (!requestedUserId) {
+      setGoals([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const data = await goalService.list();
+
+      if (
+        version === requestVersion.current &&
+        currentUserId.current === requestedUserId
+      ) {
+        setGoals(data);
+      }
+    } catch (err) {
+      if (
+        version === requestVersion.current &&
+        currentUserId.current === requestedUserId
+      ) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Erro ao carregar metas."
+        );
+      }
+    } finally {
+      if (
+        version === requestVersion.current &&
+        currentUserId.current === requestedUserId
+      ) {
+        setLoading(false);
+      }
+    }
+  }, [userId]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(goals));
-  }, [goals]);
+    void loadGoals();
 
-  function addGoal(data: GoalInput) {
-    const newGoal: FinancialGoal = {
-      ...data,
-      id: crypto.randomUUID(),
-      currentAmount: 0,
-      createdAt: new Date().toISOString(),
+    return () => {
+      requestVersion.current += 1;
     };
+  }, [loadGoals]);
 
-    setGoals((previous) => [newGoal, ...previous]);
+  async function addGoal(data: GoalInput) {
+    setError(null);
+
+    try {
+      const created = await goalService.create(data);
+
+      if (currentUserId.current === userId) {
+        setGoals((previous) => [created, ...previous]);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao cadastrar meta."
+      );
+      throw err;
+    }
   }
 
-  function updateGoal(id: string, data: GoalInput) {
-    setGoals((previous) =>
-      previous.map((goal) =>
-        goal.id === id ? { ...goal, ...data } : goal
-      )
-    );
+  async function updateGoal(id: string, data: GoalInput) {
+    setError(null);
+
+    try {
+      const updated = await goalService.update(id, data);
+
+      if (currentUserId.current === userId) {
+        setGoals((previous) =>
+          previous.map((goal) =>
+            goal.id === id ? updated : goal
+          )
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar meta."
+      );
+      throw err;
+    }
   }
 
-  function deleteGoal(id: string) {
-    setGoals((previous) =>
-      previous.filter((goal) => goal.id !== id)
-    );
+  async function deleteGoal(id: string) {
+    setError(null);
+
+    try {
+      await goalService.delete(id);
+
+      if (currentUserId.current === userId) {
+        setGoals((previous) =>
+          previous.filter((goal) => goal.id !== id)
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao excluir meta."
+      );
+      throw err;
+    }
   }
 
-  function contributeToGoal(id: string, amount: number) {
-    if (!Number.isFinite(amount) || amount <= 0) return;
+  async function contributeToGoal(id: string, amount: number) {
+    setError(null);
 
-    setGoals((previous) =>
-      previous.map((goal) => {
-        if (goal.id !== id) return goal;
+    try {
+      const updated = await goalService.contribute(id, amount);
 
-        return {
-          ...goal,
-          currentAmount: Math.min(
-            goal.targetAmount,
-            goal.currentAmount + amount
-          ),
-        };
-      })
-    );
+      if (currentUserId.current === userId) {
+        setGoals((previous) =>
+          previous.map((goal) =>
+            goal.id === id ? updated : goal
+          )
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro ao registrar contribuição."
+      );
+      throw err;
+    }
   }
 
   return {
     goals,
+    loading,
+    error,
+    loadGoals,
     addGoal,
     updateGoal,
     deleteGoal,

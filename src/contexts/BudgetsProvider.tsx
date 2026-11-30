@@ -1,5 +1,6 @@
 
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
+
 import { BudgetsContext } from "./BudgetsContext";
 import { useBudgets } from "../hooks/useBudgets";
 
@@ -8,11 +9,25 @@ interface Props {
 }
 
 export function BudgetsProvider({ children }: Props) {
-  const { budgets, saveBudget, deleteBudget } = useBudgets();
+  const {
+    budgets,
+    loading,
+    error,
+    loadBudgets,
+    saveBudget,
+    deleteBudget,
+  } = useBudgets();
 
   return (
     <BudgetsContext.Provider
-      value={{ budgets, saveBudget, deleteBudget }}
+      value={{
+        budgets,
+        loading,
+        error,
+        loadBudgets,
+        saveBudget,
+        deleteBudget,
+      }}
     >
       {children}
     </BudgetsContext.Provider>

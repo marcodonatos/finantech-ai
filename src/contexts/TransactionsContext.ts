@@ -1,32 +1,26 @@
 
 import { createContext } from "react";
-import type { Transaction } from "../types";
-
-export interface FinancialSummary {
-  income: number;
-  expenses: number;
-  balance: number;
-  savingsRate: number;
-}
+import type { Transaction, Summary } from "../types";
 
 export interface TransactionsContextType {
   transactions: Transaction[];
-  summary: FinancialSummary;
+  summary: Summary;
+  loading: boolean;
+  error: string | null;
 
   addTransaction: (
     data: Omit<Transaction, "id">
-  ) => void;
+  ) => Promise<void>;
 
   updateTransaction: (
-    updated: Transaction
-  ) => void;
+    transaction: Transaction
+  ) => Promise<void>;
 
-  deleteTransaction: (
-    id: number
-  ) => void;
+  deleteTransaction: (id: string) => Promise<void>;
+
+  refreshTransactions: () => Promise<void>;
 }
 
-export const TransactionsContext =
-  createContext<TransactionsContextType | undefined>(
-    undefined
-  );
+export const TransactionsContext = createContext<
+  TransactionsContextType | undefined
+>(undefined);

@@ -1,12 +1,14 @@
 
+
 export interface Transaction {
-  id: number;
+  id: string;
   description: string;
   category: string;
   date: string;
   amount: number;
   type: "income" | "expense";
 }
+
 
 export interface Summary {
   income: number;
