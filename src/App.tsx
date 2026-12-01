@@ -1,6 +1,8 @@
 
 import { useState } from "react";
 
+import "./App.css";
+
 import MainLayout from "./layout/MainLayout";
 import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
@@ -116,11 +118,18 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen w-full items-center justify-center bg-slate-50"
+      >
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+          <div
+            aria-hidden="true"
+            className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600"
+          />
 
-          <p className="mt-4 text-sm text-slate-500">
+          <p className="mt-4 text-sm font-medium text-slate-500">
             Carregando FinanTech AI...
           </p>
         </div>

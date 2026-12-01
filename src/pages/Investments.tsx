@@ -118,12 +118,16 @@ export default function Investments({
   const allocation = calculateAllocation(investments);
 
   function openNew() {
+    setActionError(null);
+    setSuccess(null);
     setEditingId(null);
     setForm(initialForm);
     setShowForm(true);
   }
 
   function openEdit(investment: Investment) {
+    setActionError(null);
+    setSuccess(null);
     setEditingId(investment.id);
     setForm({
       name: investment.name,
@@ -220,7 +224,7 @@ async function handleDelete(id: string) {
 
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-5 md:space-y-6">
 
       {loading && (
         <p role="status" className="text-sm text-blue-600">
@@ -246,9 +250,9 @@ async function handleDelete(id: string) {
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-slate-900 md:text-2xl">
             Minha carteira
           </h2>
           <p className="mt-1 text-sm text-slate-500">
@@ -258,7 +262,7 @@ async function handleDelete(id: string) {
 
         <button
           onClick={openNew}
-          className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 sm:w-auto"
         >
           <Plus size={18} />
           Novo investimento
@@ -267,7 +271,7 @@ async function handleDelete(id: string) {
 
       <section>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
           {[
           {
             title: "Total investido",
@@ -293,20 +297,17 @@ async function handleDelete(id: string) {
               ? TrendingUp
               : TrendingDown,
           },
-            // Mantenha aqui os quatro objetos que você já possui:
-            // Total investido, Valor atual, Resultado e Rentabilidade
+            
           ].map((item) => {
             const Icon = item.icon;
 
             return (
               <div
                 key={item.title}
-                className="flex min-h-[45px] min-w-0 flex-col
-                          justify-evenly rounded-2xl border
-                          border-slate-200 bg-white p-4 shadow-sm"
+                className="flex min-h-[110px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:p-5"
               >
-                <div className="flex items-start justify-evenly gap-2">
-                  <p className="text-sm font-medium text-slate-500">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-500 md:text-sm">
                     {item.title}
                   </p>
 
@@ -316,9 +317,11 @@ async function handleDelete(id: string) {
                   />
                 </div>
 
-                <p className="mt-5 text-xl font-bold tracking-tight
-                              text-slate-900 tabular-nums
-                              xl:text-[22px]">
+                <p className={`mt-3 break-words text-base font-bold tracking-tight tabular-nums md:text-xl ${
+                    item.title === "Resultado" || item.title === "Rentabilidade"
+                      ? portfolio.profit < 0 ? "text-rose-600" : "text-emerald-600"
+                      : "text-slate-900"
+                  }`}>
                   {item.value}
                 </p>
               </div>
@@ -328,7 +331,7 @@ async function handleDelete(id: string) {
 
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
         <h3 className="font-bold text-slate-900">
           Distribuição da carteira
         </h3>
@@ -341,15 +344,15 @@ async function handleDelete(id: string) {
             Cadastre investimentos para visualizar o gráfico.
           </p>
         ) : (
-          <div className="mt-5 h-80 w-full">
+          <div className="mt-5 h-64 w-full min-w-0 md:h-80">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={allocation}
                   dataKey="value"
                   nameKey="name"
-                  innerRadius={65}
-                  outerRadius={105}
+                  innerRadius="40%"
+                  outerRadius="75%"
                   paddingAngle={3}
                 >
                   {allocation.map((item, index) => (
@@ -364,7 +367,7 @@ async function handleDelete(id: string) {
                   formatter={(value) => currency(Number(value))}
                 />
 
-                <Legend />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -375,7 +378,7 @@ async function handleDelete(id: string) {
 
        <MarketHistoryChart />
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
         <h3 className="mb-4 font-bold text-slate-900">
           Meus ativos
         </h3>
@@ -385,7 +388,42 @@ async function handleDelete(id: string) {
             Nenhum investimento cadastrado.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="space-y-3 md:hidden">
+            {investments.map((item) => {
+              const invested = item.quantity * item.averagePrice;
+              const current = item.quantity * item.currentPrice;
+              const profit = current - invested;
+              return (
+                <article key={item.id} className="min-w-0 rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 break-words">
+                      <p className="font-semibold text-slate-900">{item.name}</p>
+                      <p className="text-xs text-slate-500">{item.ticker || "Sem código"} · {item.category}</p>
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      <button type="button" aria-label={`Editar ${item.name}`} onClick={() => openEdit(item)} className="rounded-xl bg-blue-50 p-3 text-blue-600"><Pencil size={18} /></button>
+                      <button type="button" aria-label={`Excluir ${item.name}`} disabled={deletingId !== null} onClick={() => void handleDelete(item.id)} className="rounded-xl bg-rose-50 p-3 text-rose-600 disabled:opacity-50"><Trash2 size={18} /></button>
+                    </div>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-sm">
+                    {[
+                      { label: "Quantidade", value: item.quantity.toLocaleString("pt-BR", { maximumFractionDigits: 8 }) },
+                      { label: "Investido", value: currency(invested) },
+                      { label: "Valor atual", value: currency(current) },
+                      { label: "Resultado", value: currency(profit) },
+                    ].map((field) => (
+                      <div key={field.label} className="min-w-0">
+                        <dt className="text-xs text-slate-500">{field.label}</dt>
+                        <dd className={`break-words font-semibold ${field.label === "Resultado" ? profit < 0 ? "text-rose-600" : "text-emerald-600" : "text-slate-900"}`}>{field.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </article>
+              );
+            })}
+          </div>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[650px] text-left text-sm">
               <thead className="border-b text-slate-500">
                 <tr>
@@ -445,23 +483,29 @@ async function handleDelete(id: string) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-3 sm:p-4">
           <form
             onSubmit={save}
-            className="my-auto w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="investment-form-title"
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 shadow-xl sm:p-6"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold">
+              <h3 id="investment-form-title" className="text-lg font-bold text-slate-900">
                 {editingId ? "Editar investimento" : "Novo investimento"}
               </h3>
 
               <button
                 type="button"
                 aria-label="Fechar"
+                disabled={saving}
+                className="rounded-lg p-2 text-slate-500 disabled:opacity-50"
                 onClick={() => setShowForm(false)}
               >
                 <X size={22} />
@@ -477,7 +521,8 @@ async function handleDelete(id: string) {
                   setForm({ ...form, name: event.target.value })
                 }
                 placeholder="Ex.: Tesouro IPCA+"
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               />
             </label>
 
@@ -489,7 +534,8 @@ async function handleDelete(id: string) {
                   setForm({ ...form, ticker: event.target.value })
                 }
                 placeholder="Ex.: PETR4"
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               />
             </label>
 
@@ -503,7 +549,8 @@ async function handleDelete(id: string) {
                     category: event.target.value as InvestmentCategory,
                   })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               >
                 {categories.map((category) => (
                   <option key={category} value={category}>
@@ -518,6 +565,7 @@ async function handleDelete(id: string) {
               <input
                 required
                 type="number"
+                inputMode="decimal"
                 min="0.000001"
                 step="any"
                 value={form.quantity}
@@ -527,7 +575,8 @@ async function handleDelete(id: string) {
                     quantity: Number(event.target.value),
                   })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               />
             </label>
 
@@ -536,6 +585,7 @@ async function handleDelete(id: string) {
               <input
                 required
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="any"
                 value={form.averagePrice}
@@ -545,7 +595,8 @@ async function handleDelete(id: string) {
                     averagePrice: Number(event.target.value),
                   })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               />
             </label>
 
@@ -554,6 +605,7 @@ async function handleDelete(id: string) {
               <input
                 required
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="any"
                 value={form.currentPrice}
@@ -563,7 +615,8 @@ async function handleDelete(id: string) {
                     currentPrice: Number(event.target.value),
                   })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                disabled={saving}
+                className="mt-1 min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-900"
               />
             </label>
 

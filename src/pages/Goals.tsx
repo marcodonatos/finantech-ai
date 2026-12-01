@@ -2,12 +2,17 @@
 import { useMemo, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { useTransactions } from "../hooks/useTransactions";
-import { Plus, Pencil, Trash2, Target } from "lucide-react";
+import { Plus, Pencil, Trash2, Target, X } from "lucide-react";
 import type { FinancialGoal, GoalInput } from "../types";
 import BudgetForm from "../components/budgets/BudgetForm";
 import BudgetOverview from "../components/dashboard/BudgetOverview";
 import BudgetSummary from "../components/budgets/BudgetSummary";
 import BudgetForecast from "../components/budgets/BudgetForecast";
+import {
+  formatCurrency,
+  formatDate,
+  formatPercentage,
+} from "../utils/formatters";
 
 interface GoalsProps {
   goals: FinancialGoal[];
@@ -18,12 +23,6 @@ interface GoalsProps {
   onDelete: (id: string) => Promise<void>;
   onContribute: (id: string, amount: number) => Promise<void>;
 }
-
-const currency = (value: number) =>
-  value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
 
 const initialForm: GoalInput = {
   name: "",
@@ -223,12 +222,12 @@ export default function Goals({
         </p>
       )}
 
-      {(error || actionError) && (
+      {(error || (!showForm && actionError)) && (
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
-          {actionError || error}
+          {(!showForm && actionError) || error}
         </div>
       )}
 
@@ -244,7 +243,7 @@ export default function Goals({
 
         <button
           onClick={openNew}
-          className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold sm:w-auto text-white hover:bg-blue-700"
         >
           <Plus size={18} />
           Nova meta
@@ -253,7 +252,7 @@ export default function Goals({
 
 
       <section className="space-y-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
@@ -276,7 +275,7 @@ export default function Goals({
               onChange={(event) =>
                 setSelectedMonth(event.target.value)
               }
-              className="rounded-xl border border-slate-200 px-4 py-3"
+              className="w-full min-w-0 rounded-xl border border-slate-200 px-4 py-3 text-base sm:w-auto"
             />
           </div>
 
@@ -286,7 +285,7 @@ export default function Goals({
                 Receitas
               </p>
               <p className="mt-1 break-words text-xl font-bold text-emerald-700">
-                {currency(monthlyIncome)}
+                {formatCurrency(monthlyIncome)}
               </p>
             </div>
 
@@ -295,7 +294,7 @@ export default function Goals({
                 Despesas
               </p>
               <p className="mt-1 break-words text-xl font-bold text-red-700">
-                {currency(monthlyExpenses)}
+                {formatCurrency(monthlyExpenses)}
               </p>
             </div>
 
@@ -304,7 +303,7 @@ export default function Goals({
                 Saldo do mês
               </p>
               <p className="mt-1 break-words text-xl font-bold text-blue-700">
-                {currency(monthlyIncome - monthlyExpenses)}
+                {formatCurrency(monthlyIncome - monthlyExpenses)}
               </p>
             </div>
           </div>
@@ -336,10 +335,16 @@ export default function Goals({
       ) : !loading && goals.length > 0 ? (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {goals.map((goal) => {
-            const progress = Math.min(
-              100,
-              (goal.currentAmount / goal.targetAmount) * 100
-            );
+            const progress =
+              goal.targetAmount > 0
+                ? Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      (goal.currentAmount / goal.targetAmount) * 100
+                    )
+                  )
+                : 0;
 
             const remaining = Math.max(
               0,
@@ -351,23 +356,25 @@ export default function Goals({
             return (
               <article
                 key={goal.id}
-                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
+                  <div className="min-w-0">
+                    <h3 className="break-words text-lg font-bold text-slate-900">
                       {goal.name}
                     </h3>
                     <p className="text-sm text-slate-500">
-                      Prazo: {goal.deadline.split("-").reverse().join("/")}
+                      Prazo: {goal.deadline
+                        ? formatDate(goal.deadline)
+                        : "Não definido"}
                     </p>
                   </div>
 
-                  <div className="flex gap-3">
+                  <div className="flex shrink-0 gap-2">
                     <button
                       aria-label="Editar meta"
                       onClick={() => openEdit(goal)}
-                      className="text-blue-600"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600"
                     >
                       <Pencil size={18} />
                     </button>
@@ -377,7 +384,7 @@ export default function Goals({
                       aria-label="Excluir meta"
                       onClick={() => void handleDelete(goal.id)}
                       disabled={actionId !== null}
-                      className="text-red-500 disabled:opacity-50"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-50 text-red-500 disabled:opacity-50"
                     >
                       <Trash2 size={18} />
                     </button>
@@ -387,16 +394,15 @@ export default function Goals({
                 <div className="mt-5 flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <p className="text-2xl font-bold text-slate-900">
-                      {currency(goal.currentAmount)}
+                      {formatCurrency(goal.currentAmount)}
                     </p>
                     <p className="text-sm text-slate-500">
-                      de {currency(goal.targetAmount)}
+                      de {formatCurrency(goal.targetAmount)}
                     </p>
                   </div>
-
-                  <span className="font-semibold text-blue-600">
-                    {progress.toFixed(1)}%
-                  </span>
+                    <span className="font-semibold text-blue-600">
+                      {formatPercentage(progress)}
+                    </span>
                 </div>
 
                 <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
@@ -406,25 +412,26 @@ export default function Goals({
                   />
                 </div>
 
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-slate-50 p-3">
+                <div className="mt-5 grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
+                  <div className="min-w-0 break-words rounded-xl bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Falta economizar</p>
                     <p className="font-bold text-slate-900">
-                      {currency(remaining)}
+                      {formatCurrency(remaining)}
                     </p>
                   </div>
 
-                  <div className="rounded-xl bg-blue-50 p-3">
+                  <div className="min-w-0 break-words rounded-xl bg-blue-50 p-3">
                     <p className="text-xs text-blue-600">Por mês</p>
                     <p className="font-bold text-blue-700">
-                      {currency(monthlySavings)}
+                      {formatCurrency(monthlySavings)}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-5 flex gap-2">
+                <div className="mt-5 flex flex-col gap-2 sm:flex-row">
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0.01"
                     step="0.01"
                     placeholder="Valor da contribuição"
@@ -436,7 +443,7 @@ export default function Goals({
                         [goal.id]: event.target.value,
                       }))
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    className="min-h-11 w-full min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-base"
                   />
 
                   
@@ -444,7 +451,7 @@ export default function Goals({
                     type="button"
                     onClick={() => void handleContribution(goal.id)}
                     disabled={remaining === 0 || actionId !== null}
-                    className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {actionId === goal.id ? "Processando..." : "Adicionar"}
                   </button>
@@ -463,13 +470,16 @@ export default function Goals({
       ) : null}
 
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-3">
           <form
             onSubmit={save}
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="goal-form-title"
+            className="max-h-[calc(100dvh-1.5rem)] w-full min-w-0 max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl sm:p-6"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-slate-900">
+              <h3 id="goal-form-title" className="text-xl font-bold text-slate-900">
                 {editingId ? "Editar meta" : "Nova meta"}
               </h3>
 
@@ -478,8 +488,9 @@ export default function Goals({
                 aria-label="Fechar"
                 disabled={saving}
                 onClick={() => setShowForm(false)}
-                className="disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
+                <X size={20} />
               </button>
             </div>
 
@@ -492,7 +503,7 @@ export default function Goals({
                   setForm({ ...form, name: event.target.value })
                 }
                 placeholder="Ex.: Reserva de emergência"
-                className="mt-1 w-full rounded-xl border p-3"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-slate-200 p-3 text-base"
               />
             </label>
 
@@ -501,6 +512,7 @@ export default function Goals({
               <input
                 required
                 type="number"
+                    inputMode="decimal"
                 min="0.01"
                 step="0.01"
                 value={form.targetAmount || ""}
@@ -510,7 +522,7 @@ export default function Goals({
                     targetAmount: Number(event.target.value),
                   })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-slate-200 p-3 text-base"
               />
             </label>
 
@@ -523,11 +535,25 @@ export default function Goals({
                 onChange={(event) =>
                   setForm({ ...form, deadline: event.target.value })
                 }
-                className="mt-1 w-full rounded-xl border p-3"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-slate-200 p-3 text-base"
               />
             </label>
 
             
+            {actionError && (
+              <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                {actionError}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => { setShowForm(false); setActionError(null); }}
+                className="min-h-11 w-full rounded-xl border border-slate-200 p-3 font-semibold text-slate-600 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
             <button
               type="submit"
               disabled={saving}
@@ -535,6 +561,7 @@ export default function Goals({
             >
               {saving ? "Salvando..." : "Salvar meta"}
             </button>
+            </div>
 
           </form>
         </div>

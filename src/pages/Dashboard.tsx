@@ -1,4 +1,3 @@
-
 import {
   Wallet,
   TrendingUp,
@@ -24,11 +23,7 @@ import BudgetOverview from "../components/dashboard/BudgetOverview";
 import { filterTransactionsByPeriod, normalizeFinancialDate, } from "../utils/financialFilters";
 import GoalsOverview from "../components/dashboard/GoalsOverview";
 
-const currency = (value: number) =>
-  value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+import { formatCurrency, formatPercentage, formatReturn } from "../utils/formatters";
 
 interface DashboardProps {
   transactions: Transaction[];
@@ -104,7 +99,7 @@ const totalGoals = goals.length;
 
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4 md:space-y-6">
 
       {transactionsLoading && (
         <div
@@ -177,29 +172,29 @@ const totalGoals = goals.length;
 
       {/* Indicadores financeiros */}
       {transactionsLoading || transactionsError ? (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
           {["Carteira", "Receitas", "Despesas", "Taxa de economia"].map(
             (title) => (
               <div
                 key={title}
-                className="animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+                className="min-w-0 min-h-[132px] animate-pulse rounded-2xl border border-slate-200 bg-white p-3 sm:p-4"
               >
                 <p className="text-sm text-slate-500">
                   {title}
                 </p>
 
-                <div className="mt-4 h-8 w-32 rounded-lg bg-slate-200" />
+                <div className="mt-4 h-8 w-full max-w-32 rounded-lg bg-slate-200" />
 
-                <div className="mt-3 h-3 w-24 rounded bg-slate-100" />
+                <div className="mt-3 h-3 w-full max-w-24 rounded bg-slate-100" />
               </div>
             )
           )}
         </section>
       ) : (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
           <SummaryCard
             title="Carteira"
-            value={currency(summary.balance)}
+            value={formatCurrency(summary.balance)}
             description="Saldo atual"
             icon={Wallet}
             tone={summary.balance >= 0 ? "positive" : "negative"}
@@ -207,7 +202,7 @@ const totalGoals = goals.length;
 
           <SummaryCard
             title="Receitas"
-            value={currency(summary.income)}
+            value={formatCurrency(summary.income)}
             description="Entradas"
             icon={TrendingUp}
             tone="neutral"
@@ -215,7 +210,7 @@ const totalGoals = goals.length;
 
           <SummaryCard
             title="Despesas"
-            value={currency(summary.expenses)}
+            value={formatCurrency(summary.expenses)}
             description="Saídas"
             icon={TrendingDown}
             positive={false}
@@ -224,7 +219,7 @@ const totalGoals = goals.length;
 
           <SummaryCard
             title="Taxa de economia"
-            value={`${summary.savingsRate.toFixed(1)}%`}
+            value={formatPercentage(summary.savingsRate)}
             description="Saldo percentual"
             icon={PiggyBank}
             positive={summary.savingsRate >= 0}
@@ -238,18 +233,18 @@ const totalGoals = goals.length;
       )}
 
       {/* Patrimônio e metas */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <section className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4">
         <SummaryCard
           title="Patrimônio investido"
           value={
             investmentsLoading
               ? "Carregando..."
-              : currency(portfolio.currentValue)
+              : formatCurrency(portfolio.currentValue)
           }
           description={
             investmentsLoading
               ? "Consultando investimentos"
-              : `Rentabilidade: ${portfolio.profitability.toFixed(2)}% | Resultado: ${currency(portfolio.profit)}`
+              : `Rentabilidade: ${formatReturn(portfolio.profitability)} | Resultado: ${formatCurrency(portfolio.profit)}`
           }
           icon={Landmark}
           tone={
@@ -287,7 +282,7 @@ const totalGoals = goals.length;
 
 
       {/* Gráficos */}
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <section className="grid min-w-0 grid-cols-1 gap-3 md:gap-5 xl:grid-cols-2">
         <CashFlowChart transactions={filteredTransactions} period={period}/>
 
         <ExpenseChart transactions={filteredTransactions}/>

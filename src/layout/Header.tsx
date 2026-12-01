@@ -9,63 +9,150 @@ interface HeaderProps {
   onMenuClick: () => void;
 }
 
+// Gera as iniciais do nome do usuário
+function getInitials(name?: string): string {
+  if (!name?.trim()) {
+    return "U";
+  }
+
+  const names = name.trim().split(/\s+/);
+
+  if (names.length === 1) {
+    return names[0].slice(0, 2).toUpperCase();
+  }
+
+  return (
+    names[0][0] + names[names.length - 1][0]
+  ).toUpperCase();
+}
+
 export default function Header({
   title,
   onMenuClick,
 }: HeaderProps) {
-  // Hooks devem ficar dentro do componente.
   const { user, logout } = useAuth();
 
+  const initials = getInitials(user?.name);
+
   return (
-    <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-5 md:px-8">
-      <div className="flex items-center gap-3">
+    <header
+      className="
+        flex h-[72px] w-full items-center
+        justify-between gap-3
+        border-b border-slate-200
+        bg-white px-4
+        sm:px-6 lg:px-8 2xl:px-10
+      "
+    >
+      {/* Título e navegação mobile */}
+      <div className="flex min-w-0 items-center gap-3">
+
         <button
           type="button"
           onClick={onMenuClick}
-          aria-label="Abrir menu"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+          aria-label="Abrir menu lateral"
+          aria-controls="main-sidebar"
+          className="
+            flex h-10 w-10 shrink-0
+            items-center justify-center
+            rounded-xl text-slate-600
+            transition-colors
+            hover:bg-slate-100
+            hover:text-slate-900
+            lg:hidden
+          "
         >
-          <Menu size={22} />
+          <Menu size={22} aria-hidden="true" />
         </button>
 
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 md:text-xl">
+        <div className="min-w-0">
+
+          <h2 className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg lg:text-xl">
             {title}
           </h2>
 
-          <p className="hidden text-xs text-slate-500 sm:block">
+          <p className="mt-0.5 hidden truncate text-xs text-slate-500 sm:block">
             Bem-vindo ao seu painel financeiro
           </p>
+
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      {/* Notificações e perfil */}
+      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+
+        {/* Central de notificações */}
         <NotificationCenter />
 
-        <div className="flex items-center gap-3">
-          <div className="hidden text-right sm:block">
-            <p className="text-sm font-semibold text-slate-900">
-              {user?.name}
-            </p>
+        {/* Separador */}
+        <div
+          aria-hidden="true"
+          className="hidden h-8 w-px bg-slate-200 sm:block"
+        />
 
-            <p className="max-w-44 truncate text-xs text-slate-500">
-              {user?.email}
-            </p>
+        {/* Perfil do usuário */}
+        <div className="flex items-center gap-3">
+
+          {/* Avatar */}
+          <div
+            aria-hidden="true"
+            className="
+              hidden h-10 w-10 shrink-0
+              items-center justify-center
+              rounded-full
+              border border-blue-100
+              bg-blue-50
+              text-sm font-bold text-blue-700
+              sm:flex
+            "
+          >
+            {initials}
           </div>
 
-          <button
-            type="button"
-            onClick={logout}
-            title="Sair da conta"
-            aria-label="Sair da conta"
-            className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-          >
-            <LogOut size={18} />
-            <span className="hidden sm:inline">
-              Sair
-            </span>
-          </button>
+          {/* Informações do usuário */}
+          <div className="hidden min-w-0 lg:block">
+
+            <p
+              title={user?.name}
+              className="max-w-44 truncate text-sm font-semibold text-slate-900"
+            >
+              {user?.name || "Usuário"}
+            </p>
+
+            <p
+              title={user?.email}
+              className="mt-0.5 max-w-48 truncate text-xs text-slate-500"
+            >
+              {user?.email}
+            </p>
+
+          </div>
         </div>
+
+        {/* Botão de logout */}
+        <button
+          type="button"
+          onClick={logout}
+          title="Sair da conta"
+          aria-label="Sair da conta"
+          className="
+            flex h-10 shrink-0
+            items-center justify-center gap-2
+            rounded-xl border border-slate-200
+            px-3 text-sm font-medium text-slate-600
+            transition-colors duration-200
+            hover:border-red-200
+            hover:bg-red-50
+            hover:text-red-600
+          "
+        >
+          <LogOut size={18} aria-hidden="true" />
+
+          <span className="hidden sm:inline">
+            Sair
+          </span>
+        </button>
+
       </div>
     </header>
   );

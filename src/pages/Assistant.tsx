@@ -111,15 +111,15 @@ export default function Assistant() {
     }
   }
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const sendingRef = useRef(false);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  }, [messages, loading]);
+    const container = messagesContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [messages, loading, consent?.accepted, consentLoading]);
 
   function startNewConversation() {
     if (sendingRef.current) return;
@@ -263,7 +263,7 @@ export default function Assistant() {
 
   if (!consent) {
     return (
-      <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 text-center">
+      <div className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 text-center sm:p-6">
         {consentLoading ? (
           <p role="status">Verificando autorização...</p>
         ) : (
@@ -277,14 +277,18 @@ export default function Assistant() {
   }
 
   if (!consent.accepted) {
-    return <AIConsentCard key={consent.currentVersion} version={consent.currentVersion} loading={consentLoading} error={consentError} onAccept={handleAccept} />;
+    return (
+      <div className="mx-auto w-full min-w-0 max-w-2xl [overflow-wrap:anywhere]">
+        <AIConsentCard key={consent.currentVersion} version={consent.currentVersion} loading={consentLoading} error={consentError} onAccept={handleAccept} />
+      </div>
+    );
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-4 sm:space-y-6">
       {/* Cabeçalho da página */}
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">
+        <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
           Assistente Financeiro
         </h2>
 
@@ -294,20 +298,23 @@ export default function Assistant() {
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
         <span className="text-sm text-emerald-700">Autorização concedida</span>
-        <button type="button" disabled={loading || consentLoading} onClick={() => void handleRevoke()} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 disabled:opacity-50">{consentLoading ? "Aguarde..." : "Revogar autorização"}</button>
+        <button type="button" disabled={loading || consentLoading} onClick={() => void handleRevoke()} className="min-h-11 w-full rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 disabled:opacity-50 sm:w-auto">{consentLoading ? "Aguarde..." : "Revogar autorização"}</button>
       </div>
+      {consentError && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 [overflow-wrap:anywhere]">{consentError}</p>
+      )}
       {/* Chat */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {/* Cabeçalho do chat */}
-        <div className="flex items-center gap-3 border-b border-slate-100 p-5">
-          <div className="rounded-xl bg-blue-600 p-3 text-white">
+        <div className="flex min-w-0 items-center gap-2 border-b border-slate-100 p-3 sm:gap-3 sm:p-5">
+          <div className="shrink-0 rounded-xl bg-blue-600 p-2.5 text-white sm:p-3">
             <Bot size={24} />
           </div>
 
           <div className="min-w-0 flex-1">
-            <h3 className="font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 sm:text-base">
               FinanTech Assistant
             </h3>
 
@@ -322,7 +329,7 @@ export default function Assistant() {
             disabled={loading || consentLoading}
             aria-label="Nova conversa"
             title="Nova conversa"
-            className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 p-2 text-sm font-medium text-blue-600 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 p-2 text-sm font-medium text-blue-600 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
           >
             <Plus size={18} />
             <span className="hidden sm:inline">Nova conversa</span>
@@ -331,20 +338,21 @@ export default function Assistant() {
 
         {/* Histórico de mensagens */}
         <div
-          className="h-[420px] space-y-5 overflow-y-auto p-5"
+          ref={messagesContainerRef}
+          className="h-[clamp(220px,48dvh,420px)] min-w-0 space-y-4 overflow-y-auto overscroll-contain p-3 sm:h-[clamp(320px,55dvh,600px)] sm:space-y-5 sm:p-5"
           aria-live="polite"
         >
           {messages.map((message) => (
             <div
               key={message.id}
-              className={`flex gap-3 ${
+              className={`flex min-w-0 items-start gap-2 sm:gap-3 ${
                 message.role === "user"
                   ? "flex-row-reverse"
                   : ""
               }`}
             >
               <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                className={`flex h-7 w-7 shrink-0 items-center sm:h-9 sm:w-9 justify-center rounded-full ${
                   message.role === "assistant"
                     ? "bg-blue-100 text-blue-600"
                     : "bg-slate-100 text-slate-600"
@@ -358,7 +366,7 @@ export default function Assistant() {
               </div>
 
               <div
-                className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl p-4 text-sm leading-relaxed ${
+                className={`min-w-0 max-w-[calc(100%-36px)] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl p-3 text-sm leading-relaxed sm:max-w-[85%] sm:p-4 ${
                   message.role === "assistant"
                     ? "bg-slate-100 text-slate-800"
                     : "bg-blue-600 text-white"
@@ -370,6 +378,9 @@ export default function Assistant() {
                     skipHtml
                     disallowedElements={["img"]}
                     components={{
+                      pre: ({ children }) => (
+                        <pre className="my-2 max-w-full overflow-x-auto whitespace-pre rounded-lg bg-slate-200 p-2 text-xs">{children}</pre>
+                      ),
                       p: ({ children }) => (
                         <p className="mb-2 last:mb-0">
                           {children}
@@ -422,46 +433,46 @@ export default function Assistant() {
 
           {/* Indicador de carregamento */}
           {loading && (
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-blue-600">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <div className="flex h-7 w-7 shrink-0 items-center sm:h-9 sm:w-9 justify-center rounded-full bg-blue-100 text-blue-600">
                 <Bot size={18} />
               </div>
 
-              <div className="flex items-center gap-2 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
+              <div className="flex min-w-0 items-center gap-2 rounded-2xl bg-slate-100 px-3 py-3 text-sm text-slate-600">
                 <Loader2
                   size={17}
-                  className="animate-spin text-blue-600"
+                  className="shrink-0 animate-spin text-blue-600"
                 />
                 Analisando sua pergunta...
               </div>
             </div>
           )}
 
-          <div ref={messagesEndRef} />
+          
         </div>
 
         {/* Mensagem de erro */}
         {error && (
           <div
             role="alert"
-            className="mx-4 mb-2 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="mx-3 mb-2 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
           >
             <AlertCircle
               size={18}
               className="mt-0.5 shrink-0"
             />
-            <span>{error}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
           </div>
         )}
 
         {/* Campo de envio */}
-        <div className="border-t border-slate-100 p-4">
+        <div className="border-t border-slate-100 p-3 sm:p-4">
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void sendMessage(input);
             }}
-            className="flex gap-3"
+            className="flex min-w-0 items-stretch gap-2 sm:gap-3"
           >
             <input
               value={input}
@@ -470,14 +481,15 @@ export default function Assistant() {
               }
               maxLength={1000}
               disabled={loading || consentLoading}
-              placeholder="Pergunte sobre suas finanças..."
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500 disabled:bg-slate-50"
+              aria-label="Pergunta para o assistente"
+              placeholder="Digite sua pergunta..."
+              className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:px-4 focus:border-blue-500 disabled:bg-slate-50"
             />
 
             <button
               type="submit"
               disabled={!input.trim() || loading || consentLoading}
-              className="flex items-center justify-center rounded-xl bg-blue-600 px-4 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex min-h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Enviar mensagem"
             >
               {loading ? (
@@ -504,7 +516,7 @@ export default function Assistant() {
           Perguntas sugeridas
         </h3>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
           {suggestions.map((suggestion, index) => {
             const Icon = [
               Wallet,
@@ -521,7 +533,7 @@ export default function Assistant() {
                 onClick={() => {
                   void sendMessage(suggestion);
                 }}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left text-sm text-slate-700 transition hover:border-blue-400 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left sm:p-4 text-sm text-slate-700 transition hover:border-blue-400 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Icon
                   size={19}
