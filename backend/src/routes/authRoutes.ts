@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 
 import { prisma } from "../lib/prisma";
+
 import {
   authMiddleware,
   type AuthRequest,
@@ -12,30 +13,87 @@ import {
 
 const router = Router();
 
+const BCRYPT_ROUNDS = 12;
+
+// Hash auxiliar para reduzir diferenças de tempo
+// entre contas existentes e inexistentes.
+const dummyPasswordHash = bcrypt.hashSync(
+  "finantech-dummy-password",
+  BCRYPT_ROUNDS
+);
+
+// ==========================================
+// 1. VALIDAÇÃO DOS DADOS
+// ==========================================
+
+const emailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.email())
+  .transform((email) => email.toLowerCase());
+
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
-  email: z.email().transform((email) => email.toLowerCase()),
-  password: z.string().min(8).max(128),
+
+  email: emailSchema,
+
+  password: z
+    .string()
+    .min(8)
+    .max(72)
+    .refine(
+      (password) =>
+        Buffer.byteLength(password, "utf8") <= 72,
+      {
+        message:
+          "A senha deve possuir no máximo 72 bytes.",
+      }
+    ),
 });
 
 const loginSchema = z.object({
-  email: z.email().transform((email) => email.toLowerCase()),
-  password: z.string().min(1),
+  email: emailSchema,
+
+  password: z.string().min(1).max(128),
 });
 
-function createToken(userId: string): string {
+// ==========================================
+// 2. CONFIGURAÇÃO DO JWT
+// ==========================================
+
+function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
 
-  if (!secret) {
-    throw new Error("JWT_SECRET não configurado.");
+  if (!secret || Buffer.byteLength(secret, "utf8") < 32) {
+    throw new Error(
+      "JWT_SECRET ausente ou insuficiente."
+    );
   }
 
-  return jwt.sign({}, secret, {
+  return secret;
+}
+
+function createToken(userId: string): string {
+  return jwt.sign({}, getJwtSecret(), {
     subject: userId,
     expiresIn: "1h",
     algorithm: "HS256",
   });
 }
+
+// ==========================================
+// 3. PROTEÇÃO CONTRA CACHE
+// ==========================================
+
+router.use((_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
+// ==========================================
+// 4. CADASTRO DE USUÁRIO
+// ==========================================
 
 router.post("/register", async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
@@ -45,24 +103,36 @@ router.post("/register", async (req, res) => {
       message: "Dados de cadastro inválidos.",
       errors: parsed.error.flatten(),
     });
+
     return;
   }
 
   const { name, email, password } = parsed.data;
 
   try {
+    // Valida a configuração antes de criar a conta.
+    getJwtSecret();
+
     const existingUser = await prisma.user.findUnique({
       where: { email },
+
+      select: {
+        id: true,
+      },
     });
 
     if (existingUser) {
       res.status(409).json({
         message: "Este e-mail já está cadastrado.",
       });
+
       return;
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(
+      password,
+      BCRYPT_ROUNDS
+    );
 
     const user = await prisma.user.create({
       data: {
@@ -70,6 +140,7 @@ router.post("/register", async (req, res) => {
         email,
         password: passwordHash,
       },
+
       select: {
         id: true,
         name: true,
@@ -80,15 +151,42 @@ router.post("/register", async (req, res) => {
 
     const token = createToken(user.id);
 
-    res.status(201).json({ user, token });
+    res.status(201).json({
+      user,
+      token,
+    });
   } catch (error) {
-    console.error("Erro no cadastro:", error);
+    // Proteção contra cadastros simultâneos
+    // utilizando o mesmo e-mail.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      res.status(409).json({
+        message: "Este e-mail já está cadastrado.",
+      });
+
+      return;
+    }
+
+    console.error("Falha no cadastro:", {
+      name:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
 
     res.status(500).json({
       message: "Não foi possível concluir o cadastro.",
     });
   }
 });
+
+// ==========================================
+// 5. LOGIN
+// ==========================================
 
 router.post("/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
@@ -97,6 +195,7 @@ router.post("/login", async (req, res) => {
     res.status(400).json({
       message: "Dados de login inválidos.",
     });
+
     return;
   }
 
@@ -105,31 +204,49 @@ router.post("/login", async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { email },
+
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        password: true,
+      },
     });
 
-    const validPassword = user
-      ? await bcrypt.compare(password, user.password)
-      : false;
+    const passwordHash =
+      user?.password ?? dummyPasswordHash;
+
+    const validPassword = await bcrypt.compare(
+      password,
+      passwordHash
+    );
 
     if (!user || !validPassword) {
       res.status(401).json({
         message: "E-mail ou senha inválidos.",
       });
+
       return;
     }
 
     const token = createToken(user.id);
 
-    res.json({
+    res.status(200).json({
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
       },
+
       token,
     });
   } catch (error) {
-    console.error("Erro no login:", error);
+    console.error("Falha no login:", {
+      name:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
 
     res.status(500).json({
       message: "Não foi possível realizar o login.",
@@ -137,33 +254,60 @@ router.post("/login", async (req, res) => {
   }
 });
 
-router.get("/me", authMiddleware, async (req: AuthRequest, res) => {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.userId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        createdAt: true,
-      },
-    });
+// ==========================================
+// 6. CONSULTA DO USUÁRIO AUTENTICADO
+// ==========================================
 
-    if (!user) {
-      res.status(404).json({
-        message: "Usuário não encontrado.",
+router.get(
+  "/me",
+  authMiddleware,
+  async (req: AuthRequest, res) => {
+    if (!req.userId) {
+      res.status(401).json({
+        message: "Usuário não autenticado.",
       });
+
       return;
     }
 
-    res.json({ user });
-  } catch (error) {
-    console.error("Erro ao consultar usuário:", error);
+    try {
+      const user = await prisma.user.findUnique({
+        where: {
+          id: req.userId,
+        },
 
-    res.status(500).json({
-      message: "Não foi possível consultar o usuário.",
-    });
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          createdAt: true,
+        },
+      });
+
+      if (!user) {
+        res.status(401).json({
+          message: "Sessão inválida.",
+        });
+
+        return;
+      }
+
+      res.status(200).json({
+        user,
+      });
+    } catch (error) {
+      console.error("Falha ao consultar usuário:", {
+        name:
+          error instanceof Error
+            ? error.name
+            : "UnknownError",
+      });
+
+      res.status(500).json({
+        message: "Não foi possível consultar o usuário.",
+      });
+    }
   }
-});
+);
 
 export default router;

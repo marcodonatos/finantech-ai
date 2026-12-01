@@ -1,7 +1,13 @@
 
-import express from "express";
+import "dotenv/config";
+
+import express, {
+  type ErrorRequestHandler,
+} from "express";
+
 import cors from "cors";
-import dotenv from "dotenv";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 
 import { prisma } from "./lib/prisma";
 
@@ -13,17 +19,57 @@ import investmentRoutes from "./routes/investmentRoutes";
 import assistantRoutes from "./routes/assistantRoutes";
 import aiConsentRoutes from "./routes/aiConsentRoutes";
 
-dotenv.config();
-
 const app = express();
 
-// Configuração do CORS
+const isProduction =
+  process.env.NODE_ENV === "production";
+
+// ==========================================
+// 1. SEGURANÇA DOS CABEÇALHOS HTTP
+// ==========================================
+
+app.disable("x-powered-by");
+
+app.use(helmet());
+
+// ==========================================
+// 2. CONFIGURAÇÃO DO CORS
+// ==========================================
+
+const configuredOrigins = (
+  process.env.FRONTEND_URL || ""
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...configuredOrigins,
+
+  ...(!isProduction
+    ? [
+        "http://localhost:5173",
+        "http://localhost:5174",
+      ]
+    : []),
+]);
+
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://localhost:5174",
-    ],
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      const error = Object.assign(
+        new Error("Origem não autorizada."),
+        { status: 403 }
+      );
+
+      callback(error);
+    },
+
     methods: [
       "GET",
       "POST",
@@ -32,32 +78,135 @@ app.use(
       "DELETE",
       "OPTIONS",
     ],
+
     allowedHeaders: [
       "Content-Type",
       "Authorization",
     ],
+
+    exposedHeaders: [
+      "RateLimit",
+      "RateLimit-Policy",
+      "Retry-After",
+    ],
   })
 );
 
-// Processamento de requisições JSON
-app.use(express.json());
+// ==========================================
+// 3. LIMITADOR GERAL DA API
+// ==========================================
 
-// Rotas da aplicação
-app.use("/api/auth", authRoutes);
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
 
-app.use("/api/transactions", transactionRoutes);
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
 
-app.use("/api/goals", goalRoutes);
+  message: {
+    message:
+      "Muitas requisições. Aguarde alguns minutos e tente novamente.",
+  },
+});
 
-app.use("/api/budgets", budgetRoutes);
+// ==========================================
+// 4. PROTEÇÃO DA AUTENTICAÇÃO
+// ==========================================
 
-app.use("/api/investments", investmentRoutes);
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
 
-app.use("/api/ai-consent", aiConsentRoutes);
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
 
-app.use("/api/assistant", assistantRoutes);
+  skipSuccessfulRequests: true,
 
-// Verificação da API
+  message: {
+    message:
+      "Muitas tentativas de autenticação. Tente novamente em 15 minutos.",
+  },
+});
+
+// ==========================================
+// 5. PROTEÇÃO DO ASSISTENTE IA
+// ==========================================
+
+const assistantLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+
+  message: {
+    message:
+      "Você atingiu o limite de perguntas. Aguarde um minuto e tente novamente.",
+  },
+});
+
+// Aplicação do limitador geral
+app.use("/api", apiLimiter);
+
+// ==========================================
+// 6. PROCESSAMENTO JSON
+// ==========================================
+
+app.use(
+  express.json({
+    limit: "100kb",
+  })
+);
+
+// ==========================================
+// 7. ROTAS DA APLICAÇÃO
+// ==========================================
+
+app.use(
+  "/api/auth",
+  authLimiter,
+  authRoutes
+);
+
+app.use(
+  "/api/transactions",
+  transactionRoutes
+);
+
+app.use(
+  "/api/goals",
+  goalRoutes
+);
+
+app.use(
+  "/api/budgets",
+  budgetRoutes
+);
+
+app.use(
+  "/api/investments",
+  investmentRoutes
+);
+
+app.use(
+  "/api/ai-consent",
+  aiConsentRoutes
+);
+
+app.post(
+  "/api/assistant/chat",
+  assistantLimiter
+);
+
+app.use(
+  "/api/assistant",
+  assistantRoutes
+);
+
+// ==========================================
+// 8. VERIFICAÇÃO DA API
+// ==========================================
+
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     status: "ok",
@@ -66,26 +215,100 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-// Verificação do banco de dados
+// ==========================================
+// 9. VERIFICAÇÃO DO BANCO DE DADOS
+// ==========================================
+
 app.get("/api/db-health", async (_req, res) => {
   try {
-    const usersCount = await prisma.user.count();
+    await prisma.$queryRaw`SELECT 1`;
 
     res.status(200).json({
       status: "ok",
       database: "connected",
-      usersCount,
       message: "PostgreSQL conectado com sucesso!",
     });
-  } catch (error) {
-    console.error("Erro ao conectar ao PostgreSQL:", error);
+  } catch {
+    console.error(
+      "Falha na verificação do banco de dados."
+    );
 
-    res.status(500).json({
+    res.status(503).json({
       status: "error",
       database: "disconnected",
-      message: "Não foi possível consultar o banco de dados.",
+      message:
+        "Não foi possível consultar o banco de dados.",
     });
   }
 });
+
+// ==========================================
+// 10. TRATAMENTO DE ROTAS INEXISTENTES
+// ==========================================
+
+app.use((_req, res) => {
+  res.status(404).json({
+    message: "Rota não encontrada.",
+  });
+});
+
+// ==========================================
+// 11. TRATAMENTO GLOBAL DE ERROS
+// ==========================================
+
+const errorHandler: ErrorRequestHandler = (
+  error,
+  _req,
+  res,
+  next
+) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+
+  const status =
+    error.status ?? error.statusCode ?? 500;
+
+  if (status === 403) {
+    res.status(403).json({
+      message: "Acesso não autorizado.",
+    });
+
+    return;
+  }
+
+  if (status === 413) {
+    res.status(413).json({
+      message:
+        "O tamanho da requisição excede o limite permitido.",
+    });
+
+    return;
+  }
+
+  if (status === 400) {
+    res.status(400).json({
+      message: "Requisição inválida.",
+    });
+
+    return;
+  }
+
+  console.error("Erro interno da API:", {
+    name:
+      error instanceof Error
+        ? error.name
+        : "UnknownError",
+    status,
+  });
+
+  res.status(500).json({
+    message:
+      "Ocorreu um erro interno. Tente novamente mais tarde.",
+  });
+};
+
+app.use(errorHandler);
 
 export default app;

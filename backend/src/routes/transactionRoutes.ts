@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 
 import { prisma } from "../lib/prisma";
+
 import {
   authMiddleware,
   type AuthRequest,
@@ -10,15 +11,61 @@ import {
 
 const router = Router();
 
+// ==========================================
+// 1. AUTENTICAÇÃO OBRIGATÓRIA
+// ==========================================
+
 router.use(authMiddleware);
 
-const transactionSchema = z.object({
-  description: z.string().trim().min(1).max(200),
-  category: z.string().trim().min(1).max(100),
-  amount: z.number().finite().positive(),
-  type: z.enum(["income", "expense"]),
-  date: z.iso.date(),
-});
+// ==========================================
+// 2. CONFIGURAÇÕES FINANCEIRAS
+// ==========================================
+
+const MAX_TRANSACTION_AMOUNT = 999_999_999_999.99;
+
+// ==========================================
+// 3. VALIDAÇÃO DOS DADOS
+// ==========================================
+
+const transactionIdSchema = z.uuid();
+
+const transactionSchema = z
+  .object({
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200),
+
+    category: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100),
+
+    amount: z
+      .number()
+      .finite()
+      .positive()
+      .min(0.01)
+      .max(MAX_TRANSACTION_AMOUNT)
+      .refine(
+        (amount) => Number(amount.toFixed(2)) === amount,
+        {
+          message:
+            "O valor deve possuir no máximo duas casas decimais.",
+        }
+      ),
+
+    type: z.enum(["income", "expense"]),
+
+    date: z.iso.date(),
+  })
+  .strict();
+
+// ==========================================
+// 4. FUNÇÕES AUXILIARES
+// ==========================================
 
 function getUserId(req: AuthRequest): string {
   if (!req.userId) {
@@ -28,21 +75,58 @@ function getUserId(req: AuthRequest): string {
   return req.userId;
 }
 
-// GET - Listar movimentações
+function parseTransactionDate(date: string): Date {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
+function isRecordNotFound(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2025"
+  );
+}
+
+function logError(
+  operation: string,
+  error: unknown
+): void {
+  console.error(`Falha ao ${operation}:`, {
+    name:
+      error instanceof Error
+        ? error.name
+        : "UnknownError",
+  });
+}
+
+// ==========================================
+// 5. GET - LISTAR MOVIMENTAÇÕES
+// ==========================================
+
 router.get("/", async (req: AuthRequest, res) => {
   try {
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId: getUserId(req),
-      },
-      orderBy: {
-        date: "desc",
-      },
-    });
+    const userId = getUserId(req);
 
-    res.json(transactions);
+    const transactions =
+      await prisma.transaction.findMany({
+        where: {
+          userId,
+        },
+
+        orderBy: [
+          {
+            date: "desc",
+          },
+          {
+            createdAt: "desc",
+          },
+        ],
+      });
+
+    res.status(200).json(transactions);
   } catch (error) {
-    console.error("Erro ao listar movimentações:", error);
+    logError("listar movimentações", error);
 
     res.status(500).json({
       message: "Erro ao buscar movimentações.",
@@ -50,30 +134,46 @@ router.get("/", async (req: AuthRequest, res) => {
   }
 });
 
-// POST - Criar movimentação
+// ==========================================
+// 6. POST - CRIAR MOVIMENTAÇÃO
+// ==========================================
+
 router.post("/", async (req: AuthRequest, res) => {
-  const parsed = transactionSchema.safeParse(req.body);
+  const parsed = transactionSchema.safeParse(
+    req.body
+  );
 
   if (!parsed.success) {
     res.status(400).json({
       message: "Dados inválidos.",
       errors: parsed.error.flatten(),
     });
+
     return;
   }
 
   try {
-    const transaction = await prisma.transaction.create({
-      data: {
-        ...parsed.data,
-        date: new Date(`${parsed.data.date}T00:00:00.000Z`),
-        userId: getUserId(req),
-      },
-    });
+    const userId = getUserId(req);
+
+    const transaction =
+      await prisma.transaction.create({
+        data: {
+          description: parsed.data.description,
+          category: parsed.data.category,
+          amount: parsed.data.amount.toFixed(2),
+          type: parsed.data.type,
+
+          date: parseTransactionDate(
+            parsed.data.date
+          ),
+
+          userId,
+        },
+      });
 
     res.status(201).json(transaction);
   } catch (error) {
-    console.error("Erro ao criar movimentação:", error);
+    logError("criar movimentação", error);
 
     res.status(500).json({
       message: "Erro ao cadastrar movimentação.",
@@ -81,47 +181,69 @@ router.post("/", async (req: AuthRequest, res) => {
   }
 });
 
-// PUT - Atualizar movimentação
+// ==========================================
+// 7. PUT - ATUALIZAR MOVIMENTAÇÃO
+// ==========================================
+
 router.put("/:id", async (req: AuthRequest, res) => {
-  const parsed = transactionSchema.safeParse(req.body);
+  const parsedId = transactionIdSchema.safeParse(
+    req.params.id
+  );
+
+  if (!parsedId.success) {
+    res.status(400).json({
+      message: "Identificador inválido.",
+    });
+
+    return;
+  }
+
+  const parsed = transactionSchema.safeParse(
+    req.body
+  );
 
   if (!parsed.success) {
     res.status(400).json({
       message: "Dados inválidos.",
       errors: parsed.error.flatten(),
     });
+
     return;
   }
 
   try {
-    const updated = await prisma.transaction.updateMany({
-      where: {
-        id: String(req.params.id),
-        userId: getUserId(req),
-      },
-      data: {
-        ...parsed.data,
-        date: new Date(`${parsed.data.date}T00:00:00.000Z`),
-      },
-    });
+    const userId = getUserId(req);
 
-    if (updated.count === 0) {
+    const transaction =
+      await prisma.transaction.update({
+        where: {
+          id: parsedId.data,
+          userId,
+        },
+
+        data: {
+          description: parsed.data.description,
+          category: parsed.data.category,
+          amount: parsed.data.amount.toFixed(2),
+          type: parsed.data.type,
+
+          date: parseTransactionDate(
+            parsed.data.date
+          ),
+        },
+      });
+
+    res.status(200).json(transaction);
+  } catch (error) {
+    if (isRecordNotFound(error)) {
       res.status(404).json({
         message: "Movimentação não encontrada.",
       });
+
       return;
     }
 
-    const transaction = await prisma.transaction.findFirst({
-      where: {
-        id: String(req.params.id),
-        userId: getUserId(req),
-      },
-    });
-
-    res.json(transaction);
-  } catch (error) {
-    console.error("Erro ao atualizar movimentação:", error);
+    logError("atualizar movimentação", error);
 
     res.status(500).json({
       message: "Erro ao atualizar movimentação.",
@@ -129,31 +251,54 @@ router.put("/:id", async (req: AuthRequest, res) => {
   }
 });
 
-// DELETE - Excluir movimentação
-router.delete("/:id", async (req: AuthRequest, res) => {
-  try {
-    const deleted = await prisma.transaction.deleteMany({
-      where: {
-        id: String(req.params.id),
-        userId: getUserId(req),
-      },
-    });
+// ==========================================
+// 8. DELETE - EXCLUIR MOVIMENTAÇÃO
+// ==========================================
 
-    if (deleted.count === 0) {
-      res.status(404).json({
-        message: "Movimentação não encontrada.",
+router.delete(
+  "/:id",
+  async (req: AuthRequest, res) => {
+    const parsedId =
+      transactionIdSchema.safeParse(
+        req.params.id
+      );
+
+    if (!parsedId.success) {
+      res.status(400).json({
+        message: "Identificador inválido.",
       });
+
       return;
     }
 
-    res.status(204).send();
-  } catch (error) {
-    console.error("Erro ao excluir movimentação:", error);
+    try {
+      const userId = getUserId(req);
 
-    res.status(500).json({
-      message: "Erro ao excluir movimentação.",
-    });
+      const deleted =
+        await prisma.transaction.deleteMany({
+          where: {
+            id: parsedId.data,
+            userId,
+          },
+        });
+
+      if (deleted.count === 0) {
+        res.status(404).json({
+          message: "Movimentação não encontrada.",
+        });
+
+        return;
+      }
+
+      res.status(204).send();
+    } catch (error) {
+      logError("excluir movimentação", error);
+
+      res.status(500).json({
+        message: "Erro ao excluir movimentação.",
+      });
+    }
   }
-});
+);
 
 export default router;

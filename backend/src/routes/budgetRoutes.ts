@@ -11,13 +11,72 @@ import {
 
 const router = Router();
 
+// ==========================================
+// 1. AUTENTICAÇÃO OBRIGATÓRIA
+// ==========================================
+
 router.use(authMiddleware);
 
-const budgetSchema = z.object({
-  category: z.string().trim().min(1).max(100),
-  limit: z.number().finite().positive(),
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-});
+// ==========================================
+// 2. CONFIGURAÇÕES FINANCEIRAS
+// ==========================================
+
+const MAX_BUDGET_AMOUNT = 999_999_999_999.99;
+
+// ==========================================
+// 3. VALIDAÇÃO DOS DADOS
+// ==========================================
+
+const budgetIdSchema = z.uuid();
+
+const monthSchema = z
+  .string()
+  .regex(
+    /^\d{4}-(0[1-9]|1[0-2])$/,
+    {
+      message:
+        "O mês deve estar no formato AAAA-MM.",
+    }
+  )
+  .refine(
+    (month) => Number(month.slice(0, 4)) >= 1,
+    {
+      message: "Ano inválido.",
+    }
+  );
+
+const moneySchema = z
+  .number()
+  .finite()
+  .positive()
+  .min(0.01)
+  .max(MAX_BUDGET_AMOUNT)
+  .refine(
+    (amount) =>
+      Number(amount.toFixed(2)) === amount,
+    {
+      message:
+        "O valor deve possuir no máximo duas casas decimais.",
+    }
+  );
+
+const budgetSchema = z
+  .object({
+    category: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100),
+
+    limit: moneySchema,
+
+    month: monthSchema,
+  })
+  .strict();
+
+// ==========================================
+// 4. FUNÇÕES AUXILIARES
+// ==========================================
 
 function getUserId(req: AuthRequest): string {
   if (!req.userId) {
@@ -27,6 +86,33 @@ function getUserId(req: AuthRequest): string {
   return req.userId;
 }
 
+function isUniqueConstraintError(
+  error: unknown
+): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
+}
+
+function logError(
+  operation: string,
+  error: unknown
+): void {
+  console.error(`Falha ao ${operation}:`, {
+    name:
+      error instanceof Error
+        ? error.name
+        : "UnknownError",
+  });
+}
+
+// ==========================================
+// 5. FORMATAÇÃO DOS ORÇAMENTOS
+// ==========================================
+
 function formatBudget(budget: {
   id: string;
   category: string;
@@ -35,27 +121,43 @@ function formatBudget(budget: {
 }) {
   return {
     id: budget.id,
+
     category: budget.category,
+
     limit: Number(budget.limit),
+
     month: budget.month,
   };
 }
 
-// Listar orçamentos
+// ==========================================
+// 6. GET - LISTAR ORÇAMENTOS
+// ==========================================
+
 router.get("/", async (req: AuthRequest, res) => {
   try {
+    const userId = getUserId(req);
+
     const budgets = await prisma.budget.findMany({
       where: {
-        userId: getUserId(req),
+        userId,
       },
-      orderBy: {
-        month: "desc",
-      },
+
+      orderBy: [
+        {
+          month: "desc",
+        },
+        {
+          category: "asc",
+        },
+      ],
     });
 
-    res.json(budgets.map(formatBudget));
+    res.status(200).json(
+      budgets.map(formatBudget)
+    );
   } catch (error) {
-    console.error("Erro ao listar orçamentos:", error);
+    logError("listar orçamentos", error);
 
     res.status(500).json({
       message: "Erro ao buscar orçamentos.",
@@ -63,45 +165,83 @@ router.get("/", async (req: AuthRequest, res) => {
   }
 });
 
-// Criar ou atualizar orçamento
+// ==========================================
+// 7. POST - CRIAR OU ATUALIZAR ORÇAMENTO
+// ==========================================
+
 router.post("/", async (req: AuthRequest, res) => {
-  const parsed = budgetSchema.safeParse(req.body);
+  const parsed = budgetSchema.safeParse(
+    req.body
+  );
 
   if (!parsed.success) {
     res.status(400).json({
       message: "Dados inválidos.",
       errors: parsed.error.flatten(),
     });
+
     return;
   }
 
   try {
     const userId = getUserId(req);
 
-    const { category, limit, month } = parsed.data;
+    const { category, limit, month } =
+      parsed.data;
 
-    const budget = await prisma.budget.upsert({
-      where: {
-        userId_category_month: {
-          userId,
-          category,
-          month,
-        },
-      },
-      update: {
-        limit,
-      },
-      create: {
+    const formattedLimit = limit.toFixed(2);
+
+    const where = {
+      userId_category_month: {
         userId,
         category,
-        limit,
         month,
       },
-    });
+    };
 
-    res.json(formatBudget(budget));
+    const saveBudget = () =>
+      prisma.budget.upsert({
+        where,
+
+        update: {
+          limit: formattedLimit,
+        },
+
+        create: {
+          userId,
+          category,
+          limit: formattedLimit,
+          month,
+        },
+      });
+
+    // Trata possíveis conflitos de unicidade
+    // em requisições simultâneas.
+    const budget = await saveBudget().catch(
+      async (error: unknown) => {
+        if (!isUniqueConstraintError(error)) {
+          throw error;
+        }
+
+        // Repete a operação uma única vez.
+        return saveBudget();
+      }
+    );
+
+    res.status(200).json(
+      formatBudget(budget)
+    );
   } catch (error) {
-    console.error("Erro ao salvar orçamento:", error);
+    if (isUniqueConstraintError(error)) {
+      res.status(409).json({
+        message:
+          "Conflito ao salvar orçamento. Tente novamente.",
+      });
+
+      return;
+    }
+
+    logError("salvar orçamento", error);
 
     res.status(500).json({
       message: "Erro ao salvar orçamento.",
@@ -109,31 +249,52 @@ router.post("/", async (req: AuthRequest, res) => {
   }
 });
 
-// Excluir orçamento
-router.delete("/:id", async (req: AuthRequest, res) => {
-  try {
-    const deleted = await prisma.budget.deleteMany({
-      where: {
-        id: String(req.params.id),
-        userId: getUserId(req),
-      },
-    });
+// ==========================================
+// 8. DELETE - EXCLUIR ORÇAMENTO
+// ==========================================
 
-    if (deleted.count === 0) {
-      res.status(404).json({
-        message: "Orçamento não encontrado.",
+router.delete(
+  "/:id",
+  async (req: AuthRequest, res) => {
+    const parsedId = budgetIdSchema.safeParse(
+      req.params.id
+    );
+
+    if (!parsedId.success) {
+      res.status(400).json({
+        message: "Identificador inválido.",
       });
+
       return;
     }
 
-    res.status(204).send();
-  } catch (error) {
-    console.error("Erro ao excluir orçamento:", error);
+    try {
+      const userId = getUserId(req);
 
-    res.status(500).json({
-      message: "Erro ao excluir orçamento.",
-    });
+      const deleted = await prisma.budget.deleteMany({
+        where: {
+          id: parsedId.data,
+          userId,
+        },
+      });
+
+      if (deleted.count === 0) {
+        res.status(404).json({
+          message: "Orçamento não encontrado.",
+        });
+
+        return;
+      }
+
+      res.status(204).send();
+    } catch (error) {
+      logError("excluir orçamento", error);
+
+      res.status(500).json({
+        message: "Erro ao excluir orçamento.",
+      });
+    }
   }
-});
+);
 
 export default router;

@@ -1,19 +1,88 @@
 
+import { z } from "zod";
+
 import { prisma } from "../lib/prisma";
 
-const currency = (value: number) =>
-  value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+import { Prisma } from "../generated/prisma/client";
 
-const percentage = (value: number) =>
+// ==========================================
+// 1. VALIDAÇÕES
+// ==========================================
+
+const contextSchema = z.object({
+  userId: z.uuid(),
+
+  currentMonth: z.string().regex(
+    /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
+  ),
+});
+
+// ==========================================
+// 2. FUNÇÕES FINANCEIRAS
+// ==========================================
+
+type Decimal = Prisma.Decimal;
+
+const zero = () => new Prisma.Decimal(0);
+
+const decimal = (
+  value: string | number | Decimal
+): Decimal => {
+  const result = new Prisma.Decimal(value);
+
+  if (!result.isFinite()) {
+    throw new Error("Valor financeiro inválido.");
+  }
+
+  return result;
+};
+
+const currency = (value: Decimal): string =>
+  value.toDecimalPlaces(2).toNumber().toLocaleString(
+    "pt-BR",
+    {
+      style: "currency",
+      currency: "BRL",
+    }
+  );
+
+const percentage = (value: Decimal): string =>
   `${value.toFixed(2)}%`;
+
+function nonNegative(value: Decimal): Decimal {
+  return value.lessThan(0) ? zero() : value;
+}
+
+function calculatePercentage(
+  value: Decimal,
+  total: Decimal
+): Decimal | null {
+  if (total.lessThanOrEqualTo(0)) {
+    return null;
+  }
+
+  return value.dividedBy(total).times(100);
+}
+
+// ==========================================
+// 3. CONTEXTO FINANCEIRO
+// ==========================================
 
 export async function getAdditionalFinancialContext(
   userId: string,
   currentMonth: string
 ) {
+  const parsed = contextSchema.safeParse({
+    userId,
+    currentMonth,
+  });
+
+  if (!parsed.success) {
+    throw new Error(
+      "Parâmetros do contexto financeiro inválidos."
+    );
+  }
+
   const [year, month] = currentMonth
     .split("-")
     .map(Number);
@@ -26,7 +95,10 @@ export async function getAdditionalFinancialContext(
     Date.UTC(year, month, 1)
   );
 
-  // Consultas executadas em paralelo
+  // ========================================
+  // 4. CONSULTAS AO POSTGRESQL
+  // ========================================
+
   const [
     goals,
     investments,
@@ -35,8 +107,13 @@ export async function getAdditionalFinancialContext(
   ] = await Promise.all([
     prisma.goal.findMany({
       where: { userId },
+
+      orderBy: [
+        { createdAt: "asc" },
+        { id: "asc" },
+      ],
+
       select: {
-        title: true,
         targetAmount: true,
         currentAmount: true,
         deadline: true,
@@ -45,9 +122,8 @@ export async function getAdditionalFinancialContext(
 
     prisma.investment.findMany({
       where: { userId },
+
       select: {
-        name: true,
-        ticker: true,
         category: true,
         quantity: true,
         averagePrice: true,
@@ -60,209 +136,229 @@ export async function getAdditionalFinancialContext(
         userId,
         month: currentMonth,
       },
+
+      orderBy: {
+        category: "asc",
+      },
+
       select: {
         category: true,
         limit: true,
       },
     }),
 
-    prisma.transaction.findMany({
+    prisma.transaction.groupBy({
+      by: ["category"],
+
       where: {
         userId,
+
         type: "expense",
+
         date: {
           gte: monthStart,
           lt: nextMonthStart,
         },
       },
-      select: {
-        category: true,
+
+      _sum: {
         amount: true,
       },
     }),
   ]);
 
-  // =========================
-  // METAS FINANCEIRAS
-  // =========================
+  // ========================================
+  // 5. METAS FINANCEIRAS
+  // ========================================
+
+  let totalGoalsTarget = zero();
+  let totalGoalsSaved = zero();
+  let totalGoalsRemaining = zero();
 
   const goalsSummary = goals.map((goal, index) => {
-    const target = Number(goal.targetAmount);
-    const current = Number(goal.currentAmount);
+    const target = decimal(goal.targetAmount);
+    const current = decimal(goal.currentAmount);
 
-    const remaining = Math.max(
-      target - current,
-      0
+    const remaining = nonNegative(
+      target.minus(current)
     );
 
     const progress =
-      target > 0
-        ? (current / target) * 100
-        : 0;
+      calculatePercentage(current, target) ?? zero();
+
+    totalGoalsTarget = totalGoalsTarget.plus(target);
+
+    totalGoalsSaved = totalGoalsSaved.plus(current);
+
+    totalGoalsRemaining =
+      totalGoalsRemaining.plus(remaining);
 
     return {
       name: `Meta ${index + 1}`,
+
       targetAmount: currency(target),
+
       currentAmount: currency(current),
+
       remainingAmount: currency(remaining),
+
       progress: percentage(progress),
+
       deadline:
         goal.deadline?.toISOString().slice(0, 10) ??
         null,
-      completed: target > 0 && current >= target,
+
+      completed:
+        target.greaterThan(0) &&
+        current.greaterThanOrEqualTo(target),
     };
   });
 
-  const totalGoalsTarget = goals.reduce(
-    (total, goal) =>
-      total + Number(goal.targetAmount),
-    0
-  );
+  // ========================================
+  // 6. INVESTIMENTOS
+  // ========================================
 
-  const totalGoalsSaved = goals.reduce(
-    (total, goal) =>
-      total + Number(goal.currentAmount),
-    0
-  );
+  let totalInvested = zero();
+  let totalCurrentValue = zero();
 
-  const totalGoalsRemaining = goals.reduce(
-    (total, goal) =>
-      total +
-      Math.max(
-        Number(goal.targetAmount) -
-          Number(goal.currentAmount),
-        0
-      ),
-    0
-  );
-
-  // =========================
-  // INVESTIMENTOS
-  // =========================
-
-  let totalInvested = 0;
-  let totalCurrentValue = 0;
-
-  const investmentsByCategory = new Map<
-    string,
-    number
-  >();
+  const investmentsByCategory =
+    new Map<string, Decimal>();
 
   for (const investment of investments) {
-    const quantity = Number(investment.quantity);
+    const quantity = decimal(investment.quantity);
 
-    const invested =
-      quantity * Number(investment.averagePrice);
+    const averagePrice = decimal(
+      investment.averagePrice
+    );
 
-    const currentValue =
-      quantity * Number(investment.currentPrice);
+    const currentPrice = decimal(
+      investment.currentPrice
+    );
 
-    totalInvested += invested;
-    totalCurrentValue += currentValue;
+    const invested = quantity.times(averagePrice);
+
+    const currentValue = quantity.times(currentPrice);
+
+    totalInvested = totalInvested.plus(invested);
+
+    totalCurrentValue =
+      totalCurrentValue.plus(currentValue);
+
+    const categoryValue =
+      investmentsByCategory.get(
+        investment.category
+      ) ?? zero();
 
     investmentsByCategory.set(
       investment.category,
-      (investmentsByCategory.get(
-        investment.category
-      ) ?? 0) + currentValue
+      categoryValue.plus(currentValue)
     );
   }
 
   const totalProfit =
-    totalCurrentValue - totalInvested;
+    totalCurrentValue.minus(totalInvested);
 
-  const totalReturn =
-    totalInvested > 0
-      ? (totalProfit / totalInvested) * 100
-      : null;
+  const totalReturn = calculatePercentage(
+    totalProfit,
+    totalInvested
+  );
 
   const investmentDistribution = Array.from(
     investmentsByCategory.entries()
   )
-    .sort((a, b) => b[1] - a[1])
-    .map(([category, value]) => ({
-      category,
-      value: currency(value),
-      allocation:
-        totalCurrentValue > 0
-          ? percentage(
-              (value / totalCurrentValue) * 100
-            )
-          : null,
-    }));
+    .sort((a, b) => b[1].comparedTo(a[1]))
+    .map(([category, value]) => {
+      const allocation = calculatePercentage(
+        value,
+        totalCurrentValue
+      );
 
-  // =========================
-  // ORÇAMENTOS
-  // =========================
+      return {
+        category,
 
-  const expensesByCategory = new Map<
-    string,
-    number
-  >();
+        value: currency(value),
+
+        allocation:
+          allocation === null
+            ? null
+            : percentage(allocation),
+      };
+    });
+
+  // ========================================
+  // 7. DESPESAS POR CATEGORIA
+  // ========================================
+
+  const expensesByCategory =
+    new Map<string, Decimal>();
 
   for (const expense of monthlyExpenses) {
     expensesByCategory.set(
       expense.category,
-      (expensesByCategory.get(
-        expense.category
-      ) ?? 0) + Number(expense.amount)
+
+      decimal(expense._sum.amount ?? 0)
     );
   }
 
+  // ========================================
+  // 8. ORÇAMENTOS
+  // ========================================
+
+  let totalBudgetLimit = zero();
+  let totalBudgetSpent = zero();
+
   const budgetsSummary = budgets.map((budget) => {
-    const limit = Number(budget.limit);
+    const limit = decimal(budget.limit);
 
     const spent =
-      expensesByCategory.get(budget.category) ?? 0;
+      expensesByCategory.get(budget.category) ??
+      zero();
 
-    const remaining = limit - spent;
+    const remaining = limit.minus(spent);
 
-    const usage =
-      limit > 0
-        ? (spent / limit) * 100
-        : null;
+    const usage = calculatePercentage(
+      spent,
+      limit
+    );
+
+    totalBudgetLimit = totalBudgetLimit.plus(limit);
+
+    totalBudgetSpent = totalBudgetSpent.plus(spent);
 
     let status = "Dentro do limite";
 
-    if (spent > limit) {
+    if (spent.greaterThan(limit)) {
       status = "Limite ultrapassado";
-    } else if (spent === limit) {
+    } else if (spent.equals(limit)) {
       status = "Limite atingido";
-    } else if (usage !== null && usage >= 80) {
+    } else if (
+      usage !== null &&
+      usage.greaterThanOrEqualTo(80)
+    ) {
       status = "Próximo do limite";
     }
 
     return {
       category: budget.category,
+
       limit: currency(limit),
+
       spent: currency(spent),
+
       remaining: currency(remaining),
+
       usage:
         usage === null
           ? null
           : percentage(usage),
+
       status,
     };
   });
 
-  const totalBudgetLimit = budgets.reduce(
-    (total, budget) =>
-      total + Number(budget.limit),
-    0
-  );
-
-  const totalBudgetSpent = budgets.reduce(
-    (total, budget) =>
-      total +
-      (expensesByCategory.get(
-        budget.category
-      ) ?? 0),
-    0
-  );
-
-  // =========================
-  // CONTEXTO CONSOLIDADO
-  // =========================
+  // ========================================
+  // 9. CONTEXTO CONSOLIDADO
+  // ========================================
 
   return {
     goals: {
@@ -316,7 +412,7 @@ export async function getAdditionalFinancialContext(
       totalSpent: currency(totalBudgetSpent),
 
       totalRemaining: currency(
-        totalBudgetLimit - totalBudgetSpent
+        totalBudgetLimit.minus(totalBudgetSpent)
       ),
 
       exceeded: budgetsSummary.filter(
