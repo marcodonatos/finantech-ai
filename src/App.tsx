@@ -10,6 +10,7 @@ import Goals from "./pages/Goals";
 import Investments from "./pages/Investments";
 import Assistant from "./pages/Assistant";
 import Login from "./pages/Login";
+import Settings from "./pages/Settings";
 
 // Componente de aceite dos termos
 import TermsAcceptanceCard from "./components/TermsAcceptanceCard";
@@ -111,7 +112,107 @@ function LoadingScreen({
 }
 
 // ==========================================
-// 4. APLICAÇÃO AUTENTICADA
+// 4. CONFIGURAÇÕES COM ACESSO RESTRITO
+// ==========================================
+
+function RestrictedAccount({
+  onOpenLegalPage,
+}: LegalNavigationProps) {
+  const [showSettings, setShowSettings] =
+    useState(false);
+
+  const { logout } = useAuth();
+
+  if (showSettings) {
+    return (
+      <div className="min-h-dvh bg-slate-50">
+
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+
+            <div>
+              <h1 className="text-lg font-bold text-blue-600">
+                FinanTech AI
+              </h1>
+
+              <p className="text-xs text-slate-500">
+                Gerenciamento de conta e privacidade
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                Voltar
+              </button>
+
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-xl border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"
+              >
+                Sair
+              </button>
+
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            Você pode gerenciar sua conta e seus dados
+            pessoais sem aceitar os Termos de Uso vigentes.
+            Os módulos financeiros permanecem bloqueados.
+          </div>
+
+          <Settings
+            onOpenLegalPage={onOpenLegalPage}
+          />
+
+          <LegalLinks
+            onOpenLegalPage={onOpenLegalPage}
+          />
+
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <TermsAcceptanceCard
+        onOpenLegalPage={onOpenLegalPage}
+      />
+
+      <div className="border-t border-slate-200 bg-slate-50 px-4 py-5 text-center">
+
+        <p className="mb-3 text-sm text-slate-500">
+          Deseja gerenciar sua conta ou seus dados pessoais?
+        </p>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowSettings(true);
+            window.scrollTo(0, 0);
+          }}
+          className="rounded-xl border border-blue-200 bg-white px-5 py-3 text-sm font-medium text-blue-600 transition hover:bg-blue-50"
+        >
+          Gerenciar conta e privacidade
+        </button>
+
+      </div>
+    </>
+  );
+}
+
+// ==========================================
+// 5. APLICAÇÃO AUTENTICADA
 // ==========================================
 
 function AuthenticatedApp({
@@ -198,6 +299,10 @@ function AuthenticatedApp({
         />
       ) : activePage === "Assistente IA" ? (
         <Assistant />
+      ) : activePage === "Configurações" ? (
+        <Settings
+          onOpenLegalPage={onOpenLegalPage}
+        />
       ) : (
         <section className="rounded-2xl border border-slate-200 bg-white p-8">
 
@@ -223,7 +328,7 @@ function AuthenticatedApp({
 }
 
 // ==========================================
-// 5. COMPONENTE PRINCIPAL
+// 6. COMPONENTE PRINCIPAL
 // ==========================================
 
 export default function App() {
@@ -239,7 +344,7 @@ export default function App() {
     useState<LegalPage | null>(null);
 
   // ========================================
-  // 6. NAVEGAÇÃO LEGAL
+  // 7. NAVEGAÇÃO LEGAL
   // ========================================
 
   function openLegalPage(page: LegalPage) {
@@ -253,7 +358,7 @@ export default function App() {
   }
 
   // ========================================
-  // 7. VALIDAÇÃO DOS TERMOS
+  // 8. VALIDAÇÃO DOS TERMOS
   // ========================================
 
   const hasValidTerms =
@@ -266,7 +371,7 @@ export default function App() {
     termsStatus.currentVersion === TERMS_VERSION;
 
   // ========================================
-  // 8. CARREGAMENTO DA AUTENTICAÇÃO
+  // 9. CARREGAMENTO DA AUTENTICAÇÃO
   // ========================================
 
   if (loading) {
@@ -274,7 +379,7 @@ export default function App() {
   }
 
   // ========================================
-  // 9. CONTROLE DE ACESSO
+  // 10. CONTROLE DE ACESSO
   // ========================================
 
   return (
@@ -308,8 +413,9 @@ export default function App() {
 
         ) : (
 
-          // Aceite pendente, carregando ou inválido
-          <TermsAcceptanceCard
+          // Acesso restrito aos recursos
+          // de conta e privacidade
+          <RestrictedAccount
             onOpenLegalPage={openLegalPage}
           />
 

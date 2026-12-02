@@ -8,6 +8,8 @@ import type {
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 
+import { prisma } from "../lib/prisma";
+
 // ==========================================
 // 1. INTERFACE DA REQUISIÇÃO AUTENTICADA
 // ==========================================
@@ -32,13 +34,17 @@ const tokenPayloadSchema = z.object({
 // 3. MIDDLEWARE DE AUTENTICAÇÃO
 // ==========================================
 
-export function authMiddleware(
+export async function authMiddleware(
   req: AuthRequest,
   res: Response,
   next: NextFunction
-): void {
+): Promise<void> {
   // Evita armazenamento de respostas privadas.
   res.setHeader("Cache-Control", "no-store");
+
+  // Garante que nenhuma identificação anterior
+  // seja reutilizada.
+  delete req.userId;
 
   const authorization = req.headers.authorization;
 
@@ -97,6 +103,9 @@ export function authMiddleware(
     return;
   }
 
+  // Identificador extraído do token validado.
+  let userId: string;
+
   // ========================================
   // 6. VERIFICAÇÃO DO TOKEN
   // ========================================
@@ -141,15 +150,69 @@ export function authMiddleware(
       return;
     }
 
-    // ======================================
-    // 8. IDENTIFICAÇÃO DO USUÁRIO
-    // ======================================
-
-    req.userId = sub;
+    userId = sub;
 
   } catch {
     res.status(401).json({
       message: "Token inválido ou expirado.",
+    });
+
+    return;
+  }
+
+  // ========================================
+  // 8. VERIFICAR EXISTÊNCIA DO USUÁRIO
+  // ========================================
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: {
+        id: userId,
+      },
+
+      select: {
+        id: true,
+      },
+    });
+
+    // Impede o acesso de contas excluídas,
+    // mesmo quando o JWT ainda não expirou.
+
+    if (!user) {
+      res.status(401).json({
+        code: "SESSION_INVALID",
+
+        message:
+          "Sessão inválida. Faça login novamente.",
+      });
+
+      return;
+    }
+
+    // Identifica o usuário somente após
+    // confirmar sua existência no banco.
+
+    req.userId = user.id;
+
+  } catch (error) {
+    // Não registra tokens, senhas ou
+    // informações sensíveis do usuário.
+
+    console.error(
+      "Falha ao verificar usuário autenticado:",
+      {
+        name:
+          error instanceof Error
+            ? error.name
+            : "UnknownError",
+      }
+    );
+
+    res.status(503).json({
+      code: "AUTH_SERVICE_UNAVAILABLE",
+
+      message:
+        "Serviço de autenticação temporariamente indisponível.",
     });
 
     return;

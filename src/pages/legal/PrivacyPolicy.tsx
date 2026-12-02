@@ -1,4 +1,3 @@
-
 import {
   ArrowLeft,
   ShieldCheck,
@@ -23,7 +22,7 @@ interface PrivacyPolicyProps {
 
 const PRIVACY_CONFIG = {
   version: "1.0",
-  updatedAt: "A definir",
+  updatedAt: "02/12/2026 (revisão preliminar)",
   responsible: "A definir",
   contactEmail: "A definir",
 };
@@ -65,7 +64,7 @@ const sections = [
       "Metas financeiras e orçamentos.",
       "Informações sobre investimentos cadastrados.",
       "Perguntas e histórico recente de conversas com o assistente.",
-      "Registros de autorização para utilização da inteligência artificial.",
+      "Registros de aceite dos Termos de Uso e de autorização para utilização da inteligência artificial, incluindo versão, situação e data registrada.",
       "Informações técnicas necessárias à segurança e ao funcionamento da plataforma.",
     ],
   },
@@ -139,7 +138,8 @@ const sections = [
       "A plataforma utiliza mecanismos técnicos destinados à proteção das informações dos usuários.",
     ],
     items: [
-      "Autenticação por tokens.",
+      "Autenticação por tokens com validade de uma hora e verificação da existência da conta nas requisições protegidas.",
+      "Confirmação da senha atual e confirmação textual para exclusão da conta.",
       "Proteção de senhas por hash.",
       "Validação das informações recebidas.",
       "Controle de acesso aos dados de cada usuário.",
@@ -154,7 +154,10 @@ const sections = [
     title: "10. Armazenamento e retenção",
     paragraphs: [
       "Os dados serão mantidos pelo período necessário ao cumprimento das finalidades do tratamento e das obrigações legais aplicáveis.",
-      "Os prazos específicos de retenção, incluindo registros técnicos e backups, deverão ser definidos antes da publicação definitiva desta política.",
+      "Na implementação atual, os dados cadastrais e financeiros são mantidos enquanto a conta existir, salvo exclusão individual dos registros financeiros ou outras hipóteses aplicáveis. Não há exclusão automática por inatividade.",
+      "A exclusão da conta remove os registros associados do banco de dados ativo, incluindo os registros atuais de aceite e consentimento. Não há histórico separado desses registros nesta versão.",
+      "Cópias de segurança e registros mantidos por fornecedores externos podem permanecer sujeitos a ciclos próprios de retenção e recuperação. A exclusão no banco ativo não garante a eliminação imediata dessas cópias.",
+      "Os prazos efetivos de logs e backups, as medidas aplicáveis à restauração de cópias e as exceções de conservação por obrigação legal deverão ser definidos e verificados antes da publicação definitiva desta política.",
     ],
   },
   {
@@ -183,14 +186,44 @@ const sections = [
     icon: ShieldCheck,
     title: "12. Revogação do consentimento",
     paragraphs: [
-      "O usuário poderá revogar sua autorização para utilização do Assistente IA por meio da própria plataforma.",
-      "A revogação impede novas solicitações autorizadas ao assistente, mas não implica automaticamente a exclusão de informações anteriormente processadas por terceiros.",
+      "O usuário poderá revogar sua autorização para utilização do Assistente IA na página Configurações, na área de privacidade e consentimentos.",
+      "A revogação bloqueia novas solicitações que dependam desse consentimento, mas não cancela necessariamente solicitações já em processamento nem implica automaticamente a exclusão de informações anteriormente processadas por terceiros.",
+    ],
+  },
+  {
+    id: "data-export",
+    icon: Database,
+    title: "13. Exportação de dados",
+    paragraphs: [
+      "Na página Configurações, a opção Exportar meus dados permite solicitar um arquivo JSON com os dados cadastrais, registros atuais de aceite e consentimento e informações financeiras vinculadas à conta.",
+      "A exportação não inclui senhas, hashes de senhas ou tokens de autenticação. O arquivo contém informações pessoais e financeiras e não possui criptografia própria; recomenda-se armazená-lo em local seguro.",
+      "Essa funcionalidade não substitui os demais procedimentos de atendimento aos direitos previstos na LGPD.",
+    ],
+  },
+  {
+    id: "account-deletion",
+    icon: Lock,
+    title: "14. Exclusão da conta",
+    paragraphs: [
+      "Para solicitar a exclusão, acesse Configurações, selecione Excluir minha conta, informe a senha atual e digite EXCLUIR para confirmar.",
+      "Após a confirmação pelo servidor, a conta e os registros financeiros associados são removidos do banco ativo e a sessão atual é encerrada. A operação não pode ser desfeita pela interface.",
+      "Recomenda-se exportar os dados antes da exclusão. A eliminação de cópias de segurança e informações processadas por terceiros está sujeita às condições descritas na seção de armazenamento e retenção e às obrigações legais aplicáveis.",
+    ],
+  },
+  {
+    id: "privacy-access",
+    icon: ShieldCheck,
+    title: "15. Privacidade sem aceite dos termos vigentes",
+    paragraphs: [
+      "Usuários autenticados com aceite pendente dos Termos de Uso podem acessar a opção Gerenciar conta e privacidade, sem precisar aceitar os termos vigentes para consultar os documentos legais, exportar seus dados ou solicitar a exclusão da conta.",
+      "A revogação do consentimento de IA também permanece disponível conforme a situação do consentimento. Os módulos financeiros e o Assistente IA permanecem bloqueados enquanto os termos vigentes não forem aceitos.",
+      "Os demais direitos poderão ser solicitados pelo canal de privacidade, que deverá ser definido antes da disponibilização pública.",
     ],
   },
   {
     id: "children",
     icon: UserCheck,
-    title: "13. Crianças e adolescentes",
+    title: "16. Crianças e adolescentes",
     paragraphs: [
       "O tratamento de dados pessoais de crianças e adolescentes deverá observar seu melhor interesse e os requisitos legais aplicáveis.",
       "Quando exigido pela legislação, deverão ser adotados mecanismos de autorização dos responsáveis legais.",
@@ -200,15 +233,16 @@ const sections = [
   {
     id: "browser-storage",
     icon: Database,
-    title: "14. Armazenamento no navegador",
+    title: "17. Armazenamento no navegador",
     paragraphs: [
       "O FinanTech AI utiliza mecanismos de armazenamento no navegador, como sessionStorage e localStorage, para gerenciamento da sessão e determinadas preferências e funcionalidades.",
+      "O token de autenticação possui validade de uma hora e é removido do armazenamento da sessão ao sair da conta ou após a confirmação de sua exclusão. Preferências locais podem permanecer no navegador até serem removidas.",
     ],
   },
   {
     id: "updates",
     icon: FileText,
-    title: "15. Alterações nesta política",
+    title: "18. Alterações nesta política",
     paragraphs: [
       "Esta Política de Privacidade poderá ser atualizada em razão de alterações nas funcionalidades, nos serviços utilizados ou nas obrigações legais.",
       "Alterações relevantes deverão ser comunicadas aos usuários.",
@@ -217,7 +251,7 @@ const sections = [
   {
     id: "contact",
     icon: Mail,
-    title: "16. Contato",
+    title: "19. Contato",
     paragraphs: [
       "Para dúvidas ou solicitações relacionadas à proteção de dados pessoais, utilize o canal de privacidade da plataforma.",
       `E-mail: ${PRIVACY_CONFIG.contactEmail}`,

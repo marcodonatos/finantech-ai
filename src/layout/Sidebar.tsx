@@ -5,6 +5,7 @@ import {
   Target,
   ChartNoAxesCombined,
   BrainCircuit,
+  Settings,
   Wallet,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ const menuItems = [
   { label: "Planejamento", icon: Target },
   { label: "Investimentos", icon: ChartNoAxesCombined },
   { label: "Assistente IA", icon: BrainCircuit },
+  { label: "Configurações", icon: Settings },
 ];
 
 export default function Sidebar({

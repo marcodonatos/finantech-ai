@@ -19,6 +19,7 @@ import investmentRoutes from "./routes/investmentRoutes";
 import assistantRoutes from "./routes/assistantRoutes";
 import aiConsentRoutes from "./routes/aiConsentRoutes";
 import termsRoutes from "./routes/termsRoutes";
+import accountRoutes from "./routes/accountRoutes";
 
 const app = express();
 
@@ -158,6 +159,15 @@ app.use(
 app.use(
   "/api/terms",
   termsRoutes
+);
+
+// ==========================================
+// 7.1. GERENCIAMENTO DA CONTA E PRIVACIDADE
+// ==========================================
+
+app.use(
+  "/api/account",
+  accountRoutes
 );
 
 // ==========================================
@@ -304,6 +314,6 @@ const errorHandler: ErrorRequestHandler = (
   });
 };
 
-app.use(errorHandler);
+
 
 export default app;
