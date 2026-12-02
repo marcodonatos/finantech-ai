@@ -18,6 +18,7 @@ import budgetRoutes from "./routes/budgetRoutes";
 import investmentRoutes from "./routes/investmentRoutes";
 import assistantRoutes from "./routes/assistantRoutes";
 import aiConsentRoutes from "./routes/aiConsentRoutes";
+import termsRoutes from "./routes/termsRoutes";
 
 const app = express();
 
@@ -128,28 +129,10 @@ const authLimiter = rateLimit({
   },
 });
 
-// ==========================================
-// 5. PROTEÇÃO DO ASSISTENTE IA
-// ==========================================
-
-const assistantLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 10,
-
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-
-  message: {
-    message:
-      "Você atingiu o limite de perguntas. Aguarde um minuto e tente novamente.",
-  },
-});
-
-// Aplicação do limitador geral
 app.use("/api", apiLimiter);
 
 // ==========================================
-// 6. PROCESSAMENTO JSON
+// 5. PROCESSAMENTO JSON
 // ==========================================
 
 app.use(
@@ -159,7 +142,7 @@ app.use(
 );
 
 // ==========================================
-// 7. ROTAS DA APLICAÇÃO
+// 6. ROTAS DE AUTENTICAÇÃO
 // ==========================================
 
 app.use(
@@ -167,6 +150,19 @@ app.use(
   authLimiter,
   authRoutes
 );
+
+// ==========================================
+// 7. ROTAS DOS TERMOS DE USO
+// ==========================================
+
+app.use(
+  "/api/terms",
+  termsRoutes
+);
+
+// ==========================================
+// 8. ROTAS FINANCEIRAS
+// ==========================================
 
 app.use(
   "/api/transactions",
@@ -188,14 +184,13 @@ app.use(
   investmentRoutes
 );
 
+// ==========================================
+// 9. CONSENTIMENTO E ASSISTENTE IA
+// ==========================================
+
 app.use(
   "/api/ai-consent",
   aiConsentRoutes
-);
-
-app.post(
-  "/api/assistant/chat",
-  assistantLimiter
 );
 
 app.use(
@@ -204,7 +199,7 @@ app.use(
 );
 
 // ==========================================
-// 8. VERIFICAÇÃO DA API
+// 10. VERIFICAÇÃO DA API
 // ==========================================
 
 app.get("/api/health", (_req, res) => {
@@ -216,7 +211,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 // ==========================================
-// 9. VERIFICAÇÃO DO BANCO DE DADOS
+// 11. VERIFICAÇÃO DO BANCO DE DADOS
 // ==========================================
 
 app.get("/api/db-health", async (_req, res) => {
@@ -243,7 +238,7 @@ app.get("/api/db-health", async (_req, res) => {
 });
 
 // ==========================================
-// 10. TRATAMENTO DE ROTAS INEXISTENTES
+// 12. TRATAMENTO DE ROTAS INEXISTENTES
 // ==========================================
 
 app.use((_req, res) => {
@@ -253,7 +248,7 @@ app.use((_req, res) => {
 });
 
 // ==========================================
-// 11. TRATAMENTO GLOBAL DE ERROS
+// 13. TRATAMENTO GLOBAL DE ERROS
 // ==========================================
 
 const errorHandler: ErrorRequestHandler = (

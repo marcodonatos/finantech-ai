@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -12,26 +7,31 @@ datasource db {
   provider = "postgresql"
 }
 
-
 model User {
-  id               String        @id @default(uuid())
-  name             String
-  email            String        @unique
-  password         String
+  id       String @id @default(uuid())
+  name     String
+  email    String @unique
+  password String
 
-  aiConsent        Boolean       @default(false)
+  // Consentimento do Assistente IA
+  aiConsent        Boolean   @default(false)
   aiConsentAt      DateTime?
   aiConsentVersion String?
 
-  transactions     Transaction[]
-  budgets          Budget[]
-  goals            Goal[]
-  investments      Investment[]
+  // Aceite dos Termos de Uso
+  termsAccepted        Boolean   @default(false)
+  termsAcceptedAt      DateTime?
+  termsAcceptedVersion String?
 
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  // Relacionamentos financeiros
+  transactions Transaction[]
+  budgets      Budget[]
+  goals        Goal[]
+  investments  Investment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
-
 
 model Transaction {
   id          String   @id @default(uuid())
@@ -79,24 +79,20 @@ model Goal {
   updatedAt DateTime @updatedAt
 }
 
-
-
 model Investment {
-  id           String   @id @default(uuid())
+  id           String  @id @default(uuid())
   name         String
   ticker       String
   category     String
-  quantity     Decimal  @db.Decimal(18, 8)
-  averagePrice Decimal  @db.Decimal(14, 2)
-  currentPrice Decimal  @db.Decimal(14, 2)
+  quantity     Decimal @db.Decimal(18, 8)
+  averagePrice Decimal @db.Decimal(14, 2)
+  currentPrice Decimal @db.Decimal(14, 2)
 
-  userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([userId])
 }
-
-

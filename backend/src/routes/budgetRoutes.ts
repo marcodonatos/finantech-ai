@@ -9,10 +9,18 @@ import {
   type AuthRequest,
 } from "../middlewares/authMiddleware";
 
+import { termsMiddleware } from "../middlewares/termsMiddleware";
+
 const router = Router();
 
 // ==========================================
-// 1. AUTENTICAÇÃO OBRIGATÓRIA
+// 1. AUTENTICAÇÃO E TERMOS DE USO
+// ==========================================
+
+router.use(authMiddleware);
+router.use(termsMiddleware);
+
+// ==========================================
 // ==========================================
 
 router.use(authMiddleware);

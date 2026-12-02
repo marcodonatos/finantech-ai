@@ -11,13 +11,114 @@ import Investments from "./pages/Investments";
 import Assistant from "./pages/Assistant";
 import Login from "./pages/Login";
 
+// Componente de aceite dos termos
+import TermsAcceptanceCard from "./components/TermsAcceptanceCard";
+
+// Páginas legais
+import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
+import TermsOfUse from "./pages/legal/TermsOfUse";
+
+// Configurações
+import { TERMS_VERSION } from "./config/terms";
+
+// Hooks
 import { useAuth } from "./hooks/useAuth";
 import { useTransactions } from "./hooks/useTransactions";
 import { useGoals } from "./hooks/useGoals";
 import { useInvestments } from "./hooks/useInvestments";
 
-function AuthenticatedApp() {
-  const [activePage, setActivePage] = useState("Dashboard");
+// Providers financeiros
+import { TransactionsProvider } from "./contexts/TransactionsProvider";
+import { BudgetsProvider } from "./contexts/BudgetsProvider";
+
+// ==========================================
+// 1. TIPOS DE NAVEGAÇÃO LEGAL
+// ==========================================
+
+type LegalPage = "privacy" | "terms";
+
+interface LegalNavigationProps {
+  onOpenLegalPage: (page: LegalPage) => void;
+}
+
+// ==========================================
+// 2. LINKS LEGAIS
+// ==========================================
+
+function LegalLinks({
+  onOpenLegalPage,
+}: LegalNavigationProps) {
+  return (
+    <footer className="mt-6 border-t border-slate-200 px-4 py-5">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-500">
+
+        <span>
+          © {new Date().getFullYear()} FinanTech AI
+        </span>
+
+        <button
+          type="button"
+          onClick={() => onOpenLegalPage("privacy")}
+          className="transition hover:text-blue-600 hover:underline"
+        >
+          Política de Privacidade
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenLegalPage("terms")}
+          className="transition hover:text-blue-600 hover:underline"
+        >
+          Termos de Uso
+        </button>
+
+      </div>
+    </footer>
+  );
+}
+
+// ==========================================
+// 3. TELA DE CARREGAMENTO
+// ==========================================
+
+interface LoadingScreenProps {
+  message?: string;
+}
+
+function LoadingScreen({
+  message = "Carregando FinanTech AI...",
+}: LoadingScreenProps) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-dvh w-full items-center justify-center bg-slate-50"
+    >
+      <div className="px-4 text-center">
+
+        <div
+          aria-hidden="true"
+          className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600"
+        />
+
+        <p className="mt-4 text-sm font-medium text-slate-500">
+          {message}
+        </p>
+
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 4. APLICAÇÃO AUTENTICADA
+// ==========================================
+
+function AuthenticatedApp({
+  onOpenLegalPage,
+}: LegalNavigationProps) {
+  const [activePage, setActivePage] =
+    useState("Dashboard");
 
   // Movimentações financeiras
   const {
@@ -99,47 +200,137 @@ function AuthenticatedApp() {
         <Assistant />
       ) : (
         <section className="rounded-2xl border border-slate-200 bg-white p-8">
+
           <h2 className="text-xl font-bold text-slate-900">
             {activePage}
           </h2>
 
           <p className="mt-2 text-sm text-slate-500">
-            Este módulo será desenvolvido nas próximas etapas
-            do FinanTech AI.
+            Este módulo será desenvolvido nas próximas
+            etapas do FinanTech AI.
           </p>
+
         </section>
       )}
+
+      {/* Links legais dentro da plataforma */}
+      <LegalLinks
+        onOpenLegalPage={onOpenLegalPage}
+      />
+
     </MainLayout>
   );
 }
 
+// ==========================================
+// 5. COMPONENTE PRINCIPAL
+// ==========================================
+
 export default function App() {
-  const { user, loading } = useAuth();
+  const {
+    user,
+    loading,
+    termsStatus,
+    termsLoading,
+    termsError,
+  } = useAuth();
+
+  const [legalPage, setLegalPage] =
+    useState<LegalPage | null>(null);
+
+  // ========================================
+  // 6. NAVEGAÇÃO LEGAL
+  // ========================================
+
+  function openLegalPage(page: LegalPage) {
+    setLegalPage(page);
+    window.scrollTo(0, 0);
+  }
+
+  function closeLegalPage() {
+    setLegalPage(null);
+    window.scrollTo(0, 0);
+  }
+
+  // ========================================
+  // 7. VALIDAÇÃO DOS TERMOS
+  // ========================================
+
+  const hasValidTerms =
+    !!user &&
+    !termsLoading &&
+    !termsError &&
+    termsStatus?.accepted === true &&
+    termsStatus.acceptedAt !== null &&
+    termsStatus.acceptedVersion === TERMS_VERSION &&
+    termsStatus.currentVersion === TERMS_VERSION;
+
+  // ========================================
+  // 8. CARREGAMENTO DA AUTENTICAÇÃO
+  // ========================================
 
   if (loading) {
-    return (
+    return <LoadingScreen />;
+  }
+
+  // ========================================
+  // 9. CONTROLE DE ACESSO
+  // ========================================
+
+  return (
+    <>
+      {/* Preserva o estado durante a leitura
+          dos documentos legais */}
+
       <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-screen w-full items-center justify-center bg-slate-50"
+        key={user?.id ?? "guest"}
+        hidden={legalPage !== null}
       >
-        <div className="text-center">
-          <div
-            aria-hidden="true"
-            className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600"
+
+        {!user ? (
+
+          // Usuário não autenticado
+          <Login
+            onOpenLegalPage={openLegalPage}
           />
 
-          <p className="mt-4 text-sm font-medium text-slate-500">
-            Carregando FinanTech AI...
-          </p>
-        </div>
+        ) : hasValidTerms ? (
+
+          // Recursos financeiros liberados
+          // somente após o aceite válido
+          <TransactionsProvider>
+            <BudgetsProvider>
+              <AuthenticatedApp
+                onOpenLegalPage={openLegalPage}
+              />
+            </BudgetsProvider>
+          </TransactionsProvider>
+
+        ) : (
+
+          // Aceite pendente, carregando ou inválido
+          <TermsAcceptanceCard
+            onOpenLegalPage={openLegalPage}
+          />
+
+        )}
+
       </div>
-    );
-  }
 
-  if (!user) {
-    return <Login />;
-  }
+      {/* Política de Privacidade */}
+      {legalPage === "privacy" && (
+        <PrivacyPolicy
+          onBack={closeLegalPage}
+        />
+      )}
 
-  return <AuthenticatedApp />;
+      {/* Termos de Uso */}
+      {legalPage === "terms" && (
+        <TermsOfUse
+          onBack={closeLegalPage}
+        />
+      )}
+
+    </>
+  );
 }

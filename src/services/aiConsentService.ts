@@ -1,5 +1,9 @@
 
-const API_URL = import.meta.env.VITE_API_URL ||"http://localhost:3001";
+import { API_BASE_URL } from "../config/api";
+
+// ==========================================
+// 1. TIPAGEM DO CONSENTIMENTO
+// ==========================================
 
 export interface AIConsent {
   accepted: boolean;
@@ -8,12 +12,18 @@ export interface AIConsent {
   currentVersion: string;
 }
 
+interface ConsentBody {
+  accepted: true;
+  version: string;
+}
+
+// ==========================================
+// 2. COMUNICAÇÃO COM A API
+// ==========================================
+
 async function consentRequest(
   method: "GET" | "POST" | "DELETE",
-  body?: {
-    accepted: boolean;
-    version: string;
-  }
+  body?: ConsentBody
 ): Promise<AIConsent> {
   const token = sessionStorage.getItem(
     "finantech-auth-token"
@@ -25,35 +35,92 @@ async function consentRequest(
     );
   }
 
-  const response = await fetch(
-    `${API_URL}/api/ai-consent`,
-    {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: body
-        ? JSON.stringify(body)
-        : undefined,
-    }
-  );
+  let response: Response;
 
-  const data = await response.json();
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/ai-consent`,
+      {
+        method,
 
-  if (!response.ok) {
+        headers: {
+          Authorization: `Bearer ${token}`,
+
+          ...(body
+            ? {
+                "Content-Type": "application/json",
+              }
+            : {}),
+        },
+
+        body: body
+          ? JSON.stringify(body)
+          : undefined,
+
+        cache: "no-store",
+      }
+    );
+  } catch {
     throw new Error(
-      data.message ||
-        "Não foi possível gerenciar a autorização."
+      "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
     );
   }
 
-  return data as AIConsent;
+  if (response.status === 401) {
+    throw new Error(
+      "Sua sessão expirou. Faça login novamente."
+    );
+  }
+
+  const data = await response
+    .json()
+    .catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(
+      typeof data?.message === "string"
+        ? data.message
+        : "Não foi possível gerenciar a autorização."
+    );
+  }
+
+  if (
+    !data ||
+    typeof data.accepted !== "boolean" ||
+    typeof data.currentVersion !== "string" ||
+    !(
+      data.acceptedAt === null ||
+      typeof data.acceptedAt === "string"
+    ) ||
+    !(
+      data.acceptedVersion === null ||
+      typeof data.acceptedVersion === "string"
+    )
+  ) {
+    throw new Error(
+      "O servidor retornou uma autorização inválida."
+    );
+  }
+
+  return {
+    accepted: data.accepted,
+    acceptedAt: data.acceptedAt,
+    acceptedVersion: data.acceptedVersion,
+    currentVersion: data.currentVersion,
+  };
 }
+
+// ==========================================
+// 3. CONSULTAR CONSENTIMENTO
+// ==========================================
 
 export function getAIConsent(): Promise<AIConsent> {
   return consentRequest("GET");
 }
+
+// ==========================================
+// 4. CONCEDER CONSENTIMENTO
+// ==========================================
 
 export function acceptAIConsent(
   version: string
@@ -63,6 +130,10 @@ export function acceptAIConsent(
     version,
   });
 }
+
+// ==========================================
+// 5. REVOGAR CONSENTIMENTO
+// ==========================================
 
 export function revokeAIConsent(): Promise<AIConsent> {
   return consentRequest("DELETE");

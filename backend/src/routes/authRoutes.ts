@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 
 import { prisma } from "../lib/prisma";
+import { TERMS_VERSION } from "../config/terms";
 
 import {
   authMiddleware,
@@ -50,6 +51,11 @@ const registerSchema = z.object({
           "A senha deve possuir no máximo 72 bytes.",
       }
     ),
+
+  // Aceite obrigatório dos Termos de Uso
+  termsAccepted: z.literal(true),
+
+  termsAcceptedVersion: z.literal(TERMS_VERSION),
 });
 
 const loginSchema = z.object({
@@ -92,13 +98,40 @@ router.use((_req, res, next) => {
 });
 
 // ==========================================
-// 4. CADASTRO DE USUÁRIO
+// 4. VERSÃO ATUAL DOS TERMOS
+// ==========================================
+
+router.get("/terms-version", (_req, res) => {
+  res.status(200).json({
+    currentVersion: TERMS_VERSION,
+  });
+});
+
+// ==========================================
+// 5. CADASTRO DE USUÁRIO
 // ==========================================
 
 router.post("/register", async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
 
   if (!parsed.success) {
+    const invalidTerms = parsed.error.issues.some(
+      (issue) =>
+        issue.path[0] === "termsAccepted" ||
+        issue.path[0] === "termsAcceptedVersion"
+    );
+
+    if (invalidTerms) {
+      res.status(400).json({
+        code: "TERMS_ACCEPTANCE_REQUIRED",
+        message:
+          "Você precisa aceitar a versão vigente dos Termos de Uso para criar sua conta.",
+        currentVersion: TERMS_VERSION,
+      });
+
+      return;
+    }
+
     res.status(400).json({
       message: "Dados de cadastro inválidos.",
       errors: parsed.error.flatten(),
@@ -139,6 +172,11 @@ router.post("/register", async (req, res) => {
         name,
         email,
         password: passwordHash,
+
+        // Registro do aceite no servidor
+        termsAccepted: true,
+        termsAcceptedAt: new Date(),
+        termsAcceptedVersion: TERMS_VERSION,
       },
 
       select: {
@@ -146,6 +184,10 @@ router.post("/register", async (req, res) => {
         name: true,
         email: true,
         createdAt: true,
+
+        termsAccepted: true,
+        termsAcceptedAt: true,
+        termsAcceptedVersion: true,
       },
     });
 
@@ -185,7 +227,7 @@ router.post("/register", async (req, res) => {
 });
 
 // ==========================================
-// 5. LOGIN
+// 6. LOGIN
 // ==========================================
 
 router.post("/login", async (req, res) => {
@@ -210,6 +252,10 @@ router.post("/login", async (req, res) => {
         name: true,
         email: true,
         password: true,
+
+        termsAccepted: true,
+        termsAcceptedAt: true,
+        termsAcceptedVersion: true,
       },
     });
 
@@ -236,6 +282,11 @@ router.post("/login", async (req, res) => {
         id: user.id,
         name: user.name,
         email: user.email,
+
+        termsAccepted: user.termsAccepted,
+        termsAcceptedAt: user.termsAcceptedAt,
+        termsAcceptedVersion:
+          user.termsAcceptedVersion,
       },
 
       token,
@@ -255,7 +306,7 @@ router.post("/login", async (req, res) => {
 });
 
 // ==========================================
-// 6. CONSULTA DO USUÁRIO AUTENTICADO
+// 7. CONSULTA DO USUÁRIO AUTENTICADO
 // ==========================================
 
 router.get(
@@ -281,6 +332,10 @@ router.get(
           name: true,
           email: true,
           createdAt: true,
+
+          termsAccepted: true,
+          termsAcceptedAt: true,
+          termsAcceptedVersion: true,
         },
       });
 

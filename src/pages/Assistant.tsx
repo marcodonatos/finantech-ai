@@ -14,6 +14,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import AIConsentCard from "../components/assistant/AIConsentCard";
 import { getAIConsent, acceptAIConsent, revokeAIConsent, type AIConsent } from "../services/aiConsentService";
+import { API_BASE_URL } from "../config/api";
 
 interface Message {
   id: string;
@@ -25,8 +26,11 @@ interface AssistantResponse {
   reply: string;
 }
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:3001";
+const MAX_MESSAGE_LENGTH = 1000;
+const MAX_HISTORY_MESSAGES = 10;
+const MAX_HISTORY_MESSAGE_LENGTH = 4000;
+const MAX_HISTORY_BYTES = 24 * 1024;
+const REQUEST_TIMEOUT_MS = 45_000;
 
 const suggestions = [
   "Como estão minhas finanças?",
@@ -135,8 +139,10 @@ export default function Assistant() {
       return;
     }
 
-    if (question.length > 1000) {
-      setError("A pergunta deve ter no máximo 1000 caracteres.");
+    if (question.length > MAX_MESSAGE_LENGTH) {
+      setError(
+        `A pergunta deve ter no máximo ${MAX_MESSAGE_LENGTH} caracteres.`
+      );
       return;
     }
 
@@ -151,14 +157,28 @@ export default function Assistant() {
       return;
     }
 
-    // Somente mensagens anteriores; exclui a saudação local.
+   // Somente mensagens anteriores; exclui a saudação local.
     const history = messages
       .filter((message) => message.id !== "welcome")
-      .slice(-10)
+      .slice(-MAX_HISTORY_MESSAGES)
       .map(({ role, content }) => ({
         role,
-        content: content.trim().slice(0, 8000),
-      }));
+        content: content
+          .trim()
+          .slice(0, MAX_HISTORY_MESSAGE_LENGTH),
+      }))
+      .filter((message) => message.content.length > 0);
+
+    // Limita o tamanho do histórico em bytes.
+    const encoder = new TextEncoder();
+
+    while (
+      history.length > 0 &&
+      encoder.encode(JSON.stringify(history)).byteLength >
+        MAX_HISTORY_BYTES
+    ) {
+      history.shift();
+    }
 
     sendingRef.current = true;
     setLoading(true);
@@ -177,11 +197,15 @@ export default function Assistant() {
     ]);
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+
+    const timeoutId = window.setTimeout(
+      () => controller.abort(),
+      REQUEST_TIMEOUT_MS
+    );
 
     try {
       const response = await fetch(
-        `${API_URL}/api/assistant/chat`,
+        `${API_BASE_URL}/assistant/chat`,
         {
           method: "POST",
           signal: controller.signal,
@@ -376,7 +400,8 @@ export default function Assistant() {
                 {message.role === "assistant" ? (
                   <ReactMarkdown
                     skipHtml
-                    disallowedElements={["img"]}
+                    disallowedElements={["img", "a"]}
+                    unwrapDisallowed
                     components={{
                       pre: ({ children }) => (
                         <pre className="my-2 max-w-full overflow-x-auto whitespace-pre rounded-lg bg-slate-200 p-2 text-xs">{children}</pre>
@@ -479,7 +504,7 @@ export default function Assistant() {
               onChange={(event) =>
                 setInput(event.target.value)
               }
-              maxLength={1000}
+              maxLength={MAX_MESSAGE_LENGTH}
               disabled={loading || consentLoading}
               aria-label="Pergunta para o assistente"
               placeholder="Digite sua pergunta..."

@@ -19,10 +19,16 @@ import { aiConsentMiddleware } from "../middlewares/aiConsentMiddleware";
 
 import { ASSISTANT_CONFIG } from "../config/assistantConfig";
 import { assistantConcurrency, releaseAssistantRequest } from "../middlewares/assistantConcurrency";
+import { termsMiddleware } from "../middlewares/termsMiddleware";
 
 const router = Router();
 
+// ==========================================
+// AUTENTICAÇÃO E TERMOS DE USO
+// ==========================================
+
 router.use(authMiddleware);
+router.use(termsMiddleware);
 
 
 const historyMessageSchema = z

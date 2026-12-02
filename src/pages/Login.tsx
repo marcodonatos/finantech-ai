@@ -1,5 +1,4 @@
-
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   Wallet,
@@ -17,6 +16,8 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
+import { authService } from "../services/authService";
+import { TERMS_VERSION } from "../config/terms";
 
 const features = [
   {
@@ -56,7 +57,11 @@ const inputClassName = `
   sm:text-sm
 `;
 
-export default function Login() {
+interface LoginProps {
+  onOpenLegalPage: (page: "privacy" | "terms") => void;
+}
+
+export default function Login({ onOpenLegalPage }: LoginProps) {
   const { login, register } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -65,6 +70,11 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsStatus, setTermsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [termsError, setTermsError] = useState("");
+  const [termsAttempt, setTermsAttempt] = useState(0);
+
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -72,6 +82,36 @@ export default function Login() {
   const submittingRef = useRef(false);
 
   const isRegister = mode === "register";
+
+  useEffect(() => {
+    if (!isRegister) return;
+    let active = true;
+
+    async function checkTermsVersion() {
+      try {
+        const { currentVersion } = await authService.getTermsVersion();
+        if (!active) return;
+        if (currentVersion !== TERMS_VERSION) {
+          throw new Error("Os Termos de Uso foram atualizados. Atualize a página e tente novamente.");
+        }
+        setTermsStatus("ready");
+      } catch (err) {
+        if (!active) return;
+        setTermsError(err instanceof Error ? err.message : "Não foi possível consultar os termos.");
+        setTermsStatus("error");
+      }
+    }
+
+    void checkTermsVersion();
+    return () => { active = false; };
+  }, [isRegister, termsAttempt]);
+
+  function retryTerms() {
+    setAcceptedTerms(false);
+    setTermsStatus("loading");
+    setTermsError("");
+    setTermsAttempt((current) => current + 1);
+  }
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
@@ -87,6 +127,16 @@ export default function Login() {
       return;
     }
 
+    if (isRegister && termsStatus !== "ready") {
+      setError("Aguarde a validação da versão dos Termos de Uso.");
+      return;
+    }
+
+    if (isRegister && !acceptedTerms) {
+      setError("Você precisa aceitar os Termos de Uso para criar sua conta.");
+      return;
+    }
+
     submittingRef.current = true;
     setSubmitting(true);
 
@@ -95,7 +145,11 @@ export default function Login() {
         await register(
           name.trim(),
           email.trim(),
-          password
+          password,
+          {
+            termsAccepted: acceptedTerms,
+            termsAcceptedVersion: TERMS_VERSION,
+          }
         );
       } else {
         await login(
@@ -104,6 +158,7 @@ export default function Login() {
         );
       }
     } catch (err) {
+      if (isRegister) retryTerms();
       setError(
         err instanceof Error
           ? err.message
@@ -124,6 +179,9 @@ export default function Login() {
 
     setError("");
     setPassword("");
+    setAcceptedTerms(false);
+    setTermsStatus("loading");
+    setTermsError("");
     setShowPassword(false);
   }
 
@@ -414,6 +472,39 @@ export default function Login() {
                 )}
               </div>
 
+              {/* Aceite dos termos — versão validada pela API */}
+              {isRegister && (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <label className="flex items-start gap-3 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      name="acceptedTerms"
+                      required
+                      checked={acceptedTerms}
+                      disabled={submitting || termsStatus !== "ready"}
+                      onChange={(event) => setAcceptedTerms(event.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+                    />
+                    <span>Li e aceito os Termos de Uso (versão {TERMS_VERSION}).</span>
+                  </label>
+                  {termsStatus === "loading" && (
+                    <p role="status" className="text-xs text-slate-500">Consultando versão dos termos...</p>
+                  )}
+                  {termsStatus === "error" && (
+                    <div className="space-y-2">
+                      <p role="alert" className="text-xs text-rose-700">{termsError}</p>
+                      <button type="button" disabled={submitting} onClick={retryTerms} className="text-xs font-medium text-blue-600 hover:underline">Tentar novamente</button>
+                    </div>
+                  )}
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Consulte os documentos abaixo para conhecer as condições de uso e o tratamento de dados.
+                  </p>
+                  <p className="text-xs text-amber-700">
+                    Documentos preliminares — ambiente de desenvolvimento.
+                  </p>
+                </div>
+              )}
+
               {/* Mensagem de erro */}
               {error && (
                 <div
@@ -439,7 +530,7 @@ export default function Login() {
               {/* Botão de autenticação */}
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (isRegister && (termsStatus !== "ready" || !acceptedTerms))}
                 className="
                   flex min-h-12 w-full
                   items-center justify-center gap-2
@@ -510,6 +601,25 @@ export default function Login() {
             <p className="mt-1 text-xs text-slate-400">
               Organize seu presente. Planeje seu futuro.
             </p>
+
+            <nav aria-label="Documentos legais" className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => onOpenLegalPage("privacy")}
+                className="rounded text-xs font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50"
+              >
+                Política de Privacidade
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => onOpenLegalPage("terms")}
+                className="rounded text-xs font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50"
+              >
+                Termos de Uso
+              </button>
+            </nav>
           </div>
         </div>
       </section>

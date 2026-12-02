@@ -1,18 +1,39 @@
+
 {
-  "name": "backend",
+  "name": "finantech-ai-backend",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "API REST da plataforma de gestão financeira FinanTech AI",
+  "private": true,
+  "main": "dist/server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "prisma generate && tsc",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prisma:generate": "prisma generate",
+    "prisma:validate": "prisma validate",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:status": "prisma migrate status",
+    "prisma:studio": "prisma studio"
   },
-  "keywords": [],
+  "keywords": [
+    "finantech",
+    "finance",
+    "fintech",
+    "typescript",
+    "express",
+    "prisma",
+    "postgresql",
+    "gemini",
+    "ai"
+  ],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
     "@google/genai": "^3.4.0",
     "@neon/config": "^1.14.0",

@@ -1,0 +1,394 @@
+
+import {
+  ArrowLeft,
+  ShieldCheck,
+  Database,
+  Lock,
+  Globe2,
+  UserCheck,
+  Mail,
+  FileText,
+  Bot,
+  Clock,
+  Info,
+} from "lucide-react";
+
+interface PrivacyPolicyProps {
+  onBack: () => void;
+}
+
+// ==========================================
+// CONFIGURAÇÕES DO DOCUMENTO
+// ==========================================
+
+const PRIVACY_CONFIG = {
+  version: "1.0",
+  updatedAt: "A definir",
+  responsible: "A definir",
+  contactEmail: "A definir",
+};
+
+// ==========================================
+// SEÇÕES DA POLÍTICA DE PRIVACIDADE
+// ==========================================
+
+const sections = [
+  {
+    id: "introduction",
+    icon: FileText,
+    title: "1. Introdução",
+    paragraphs: [
+      "O FinanTech AI é uma plataforma digital destinada à organização, ao controle e ao planejamento financeiro pessoal.",
+      "Esta Política de Privacidade descreve como as informações dos usuários são coletadas, utilizadas, armazenadas, compartilhadas e protegidas, considerando a Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 — LGPD).",
+    ],
+  },
+  {
+    id: "responsible",
+    icon: UserCheck,
+    title: "2. Responsável pelo tratamento",
+    paragraphs: [
+      `Responsável: ${PRIVACY_CONFIG.responsible}`,
+      `Contato: ${PRIVACY_CONFIG.contactEmail}`,
+    ],
+  },
+  {
+    id: "collected-data",
+    icon: Database,
+    title: "3. Dados coletados",
+    paragraphs: [
+      "O FinanTech AI poderá tratar as seguintes informações:",
+    ],
+    items: [
+      "Nome e endereço de e-mail.",
+      "Credenciais de autenticação, com armazenamento de senha protegida por hash.",
+      "Receitas, despesas e categorias financeiras.",
+      "Metas financeiras e orçamentos.",
+      "Informações sobre investimentos cadastrados.",
+      "Perguntas e histórico recente de conversas com o assistente.",
+      "Registros de autorização para utilização da inteligência artificial.",
+      "Informações técnicas necessárias à segurança e ao funcionamento da plataforma.",
+    ],
+  },
+  {
+    id: "purposes",
+    icon: FileText,
+    title: "4. Finalidade do tratamento",
+    paragraphs: [
+      "As informações são utilizadas para as seguintes finalidades:",
+    ],
+    items: [
+      "Criar e gerenciar contas de usuários.",
+      "Permitir o acesso seguro à plataforma.",
+      "Registrar e organizar movimentações financeiras.",
+      "Gerar indicadores, gráficos e relatórios.",
+      "Acompanhar metas, investimentos e orçamentos.",
+      "Disponibilizar funcionalidades de assistência financeira, quando habilitadas.",
+      "Prevenir fraudes e acessos não autorizados.",
+      "Cumprir obrigações legais aplicáveis.",
+    ],
+  },
+  {
+    id: "legal-basis",
+    icon: ShieldCheck,
+    title: "5. Bases legais",
+    paragraphs: [
+      "O tratamento de dados poderá fundamentar-se na execução de contrato, no cumprimento de obrigações legais, no consentimento e no legítimo interesse, conforme a finalidade e os requisitos previstos na LGPD.",
+      "As bases legais específicas de cada operação de tratamento deverão ser definidas antes da publicação definitiva desta política.",
+    ],
+  },
+  {
+    id: "artificial-intelligence",
+    icon: Bot,
+    title: "6. Assistente de inteligência artificial",
+    paragraphs: [
+      "O FinanTech AI utiliza a API do Google Gemini para gerar respostas de inteligência artificial.",
+      "Na arquitetura atual, o assistente pode encaminhar resumos financeiros, metas, investimentos, orçamentos, perguntas e histórico recente da conversa ao serviço externo.",
+      "A utilização do assistente depende de autorização específica do usuário.",
+      "A modalidade gratuita do Google Gemini possui restrições relacionadas ao envio de informações pessoais e confidenciais. Enquanto a integração não for adequada, o assistente deverá permanecer restrito a testes com dados fictícios ou indisponível para usuários reais.",
+      "As respostas possuem caráter educativo e informativo e podem apresentar erros ou informações desatualizadas.",
+    ],
+  },
+  {
+    id: "sharing",
+    icon: Globe2,
+    title: "7. Compartilhamento de informações",
+    paragraphs: [
+      "A plataforma utiliza ou poderá utilizar os seguintes fornecedores externos:",
+    ],
+    items: [
+      "Neon: armazenamento dos dados no banco PostgreSQL.",
+      "Vercel: hospedagem planejada do frontend.",
+      "Render: hospedagem planejada do backend.",
+      "Google Gemini: processamento de inteligência artificial, observadas as restrições aplicáveis.",
+    ],
+  },
+  {
+    id: "international-transfer",
+    icon: Globe2,
+    title: "8. Transferência internacional de dados",
+    paragraphs: [
+      "Os fornecedores utilizados poderão operar infraestruturas localizadas fora do Brasil.",
+      "Eventuais transferências internacionais deverão observar os mecanismos e requisitos previstos na LGPD e nas regulamentações aplicáveis.",
+    ],
+  },
+  {
+    id: "security",
+    icon: Lock,
+    title: "9. Segurança das informações",
+    paragraphs: [
+      "A plataforma utiliza mecanismos técnicos destinados à proteção das informações dos usuários.",
+    ],
+    items: [
+      "Autenticação por tokens.",
+      "Proteção de senhas por hash.",
+      "Validação das informações recebidas.",
+      "Controle de acesso aos dados de cada usuário.",
+      "Limitação de requisições.",
+      "Proteção das credenciais dos serviços externos.",
+      "Nenhum sistema é completamente imune a incidentes de segurança.",
+    ],
+  },
+  {
+    id: "retention",
+    icon: Clock,
+    title: "10. Armazenamento e retenção",
+    paragraphs: [
+      "Os dados serão mantidos pelo período necessário ao cumprimento das finalidades do tratamento e das obrigações legais aplicáveis.",
+      "Os prazos específicos de retenção, incluindo registros técnicos e backups, deverão ser definidos antes da publicação definitiva desta política.",
+    ],
+  },
+  {
+    id: "user-rights",
+    icon: UserCheck,
+    title: "11. Direitos dos usuários",
+    paragraphs: [
+      "Nos termos da LGPD, os usuários poderão solicitar, conforme aplicável:",
+    ],
+    items: [
+      "Confirmação da existência de tratamento.",
+      "Acesso aos dados pessoais.",
+      "Correção de informações incompletas ou incorretas.",
+      "Anonimização, bloqueio ou eliminação de dados tratados irregularmente.",
+      "Portabilidade dos dados.",
+      "Informações sobre compartilhamento.",
+      "Revogação do consentimento.",
+      "Eliminação de dados tratados com base no consentimento, observadas as exceções legais.",
+      "Informações sobre a possibilidade de não fornecer consentimento e suas consequências.",
+      "Revisão de decisões exclusivamente automatizadas que afetem seus interesses.",
+      "Peticionamento perante a Autoridade Nacional de Proteção de Dados.",
+    ],
+  },
+  {
+    id: "consent",
+    icon: ShieldCheck,
+    title: "12. Revogação do consentimento",
+    paragraphs: [
+      "O usuário poderá revogar sua autorização para utilização do Assistente IA por meio da própria plataforma.",
+      "A revogação impede novas solicitações autorizadas ao assistente, mas não implica automaticamente a exclusão de informações anteriormente processadas por terceiros.",
+    ],
+  },
+  {
+    id: "children",
+    icon: UserCheck,
+    title: "13. Crianças e adolescentes",
+    paragraphs: [
+      "O tratamento de dados pessoais de crianças e adolescentes deverá observar seu melhor interesse e os requisitos legais aplicáveis.",
+      "Quando exigido pela legislação, deverão ser adotados mecanismos de autorização dos responsáveis legais.",
+      "O acesso desse público depende da implementação dos controles necessários. O Assistente IA deverá permanecer restrito a maiores de 18 anos, observadas também as demais condições do fornecedor.",
+    ],
+  },
+  {
+    id: "browser-storage",
+    icon: Database,
+    title: "14. Armazenamento no navegador",
+    paragraphs: [
+      "O FinanTech AI utiliza mecanismos de armazenamento no navegador, como sessionStorage e localStorage, para gerenciamento da sessão e determinadas preferências e funcionalidades.",
+    ],
+  },
+  {
+    id: "updates",
+    icon: FileText,
+    title: "15. Alterações nesta política",
+    paragraphs: [
+      "Esta Política de Privacidade poderá ser atualizada em razão de alterações nas funcionalidades, nos serviços utilizados ou nas obrigações legais.",
+      "Alterações relevantes deverão ser comunicadas aos usuários.",
+    ],
+  },
+  {
+    id: "contact",
+    icon: Mail,
+    title: "16. Contato",
+    paragraphs: [
+      "Para dúvidas ou solicitações relacionadas à proteção de dados pessoais, utilize o canal de privacidade da plataforma.",
+      `E-mail: ${PRIVACY_CONFIG.contactEmail}`,
+    ],
+  },
+];
+
+// ==========================================
+// COMPONENTE PRINCIPAL
+// ==========================================
+
+export default function PrivacyPolicy({
+  onBack,
+}: PrivacyPolicyProps) {
+  return (
+    <main className="min-h-screen bg-slate-50">
+      {/* Cabeçalho */}
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-blue-600"
+          >
+            <ArrowLeft size={18} />
+            Voltar
+          </button>
+
+          <span className="text-lg font-bold text-blue-600">
+            FinanTech AI
+          </span>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        {/* Apresentação */}
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
+            <ShieldCheck size={40} />
+          </div>
+
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+            Política de Privacidade
+          </h1>
+
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-500 sm:text-base">
+            Saiba como suas informações são tratadas
+            e quais são seus direitos relacionados
+            à privacidade e à proteção de dados.
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500">
+            <span className="rounded-full bg-blue-50 px-3 py-1 font-medium text-blue-700">
+              Versão {PRIVACY_CONFIG.version}
+            </span>
+
+            <span>
+              Atualização: {PRIVACY_CONFIG.updatedAt}
+            </span>
+          </div>
+        </div>
+
+        {/* Aviso de documento preliminar */}
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <Info
+            size={20}
+            className="mt-0.5 shrink-0 text-amber-600"
+          />
+
+          <div>
+            <h2 className="text-sm font-semibold text-amber-900">
+              Documento preliminar
+            </h2>
+
+            <p className="mt-1 text-sm leading-relaxed text-amber-800">
+              Esta política está em desenvolvimento
+              e deverá ser revisada e finalizada antes
+              da disponibilização pública da plataforma.
+            </p>
+          </div>
+        </div>
+
+        {/* Conteúdo */}
+        <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+          {/* Índice lateral */}
+          <aside className="hidden lg:block">
+            <nav
+              aria-label="Índice da política de privacidade"
+              className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <h2 className="mb-4 font-semibold text-slate-900">
+                Neste documento
+              </h2>
+
+              <div className="space-y-1">
+                {sections.map((section) => (
+                  <a
+                    key={section.id}
+                    href={`#${section.id}`}
+                    className="block rounded-lg px-3 py-2 text-xs leading-relaxed text-slate-600 transition hover:bg-blue-50 hover:text-blue-700"
+                  >
+                    {section.title}
+                  </a>
+                ))}
+              </div>
+            </nav>
+          </aside>
+
+          {/* Seções */}
+          <article className="min-w-0 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
+            {sections.map((section) => {
+              const Icon = section.icon;
+
+              return (
+                <section
+                  key={section.id}
+                  id={section.id}
+                  className="scroll-mt-6 p-5 sm:p-7"
+                >
+                  <div className="mb-4 flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                      <Icon size={20} />
+                    </div>
+
+                    <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+                      {section.title}
+                    </h2>
+                  </div>
+
+                  <div className="space-y-3">
+                    {section.paragraphs.map(
+                      (paragraph, index) => (
+                        <p
+                          key={index}
+                          className="text-sm leading-relaxed text-slate-600"
+                        >
+                          {paragraph}
+                        </p>
+                      )
+                    )}
+
+                    {section.items && (
+                      <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-600 marker:text-blue-500">
+                        {section.items.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </article>
+        </div>
+
+        {/* Rodapé */}
+        <footer className="mt-10 border-t border-slate-200 pt-6 text-center">
+          <p className="font-semibold text-slate-700">
+            FinanTech AI
+          </p>
+
+          <p className="mt-2 text-xs text-slate-500">
+            Organização e planejamento financeiro.
+          </p>
+
+          <p className="mt-3 text-xs text-slate-400">
+            © {new Date().getFullYear()} FinanTech AI.
+            Todos os direitos reservados.
+          </p>
+        </footer>
+      </div>
+    </main>
+  );
+}

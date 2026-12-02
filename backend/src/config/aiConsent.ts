@@ -10,4 +10,4 @@
 // Uma nova versão exigirá que os usuários
 // autorizem novamente a utilização da IA.
 
-export const AI_CONSENT_VERSION = "1.0";
+export const AI_CONSENT_VERSION = "1.1";
