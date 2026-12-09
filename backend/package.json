@@ -1,3 +1,4 @@
+
 {
   "name": "finantech-ai-backend",
   "version": "1.0.0",
@@ -13,12 +14,31 @@
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
+
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:migrate:status": "prisma migrate status",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+
+    "test": "node --env-file=.env.test --import tsx --test --test-concurrency=1 \"tests/*.test.ts\"",
+
+    "test:unit": "node --env-file=.env.test --import tsx --test --test-concurrency=1 tests/assistantProvider.test.ts tests/assistantConcurrency.test.ts",
+
+    "test:integration": "node --env-file=.env.test --import tsx --test --test-concurrency=1 \"tests/*.integration.test.ts\"",
+
+    "test:typecheck": "tsc --project tsconfig.test.json --noEmit",
+
+    "test:environment": "node --env-file=.env.test --import tsx --test tests/testEnvironment.test.ts",
+
+    "test:assistant": "node --env-file=.env.test --import tsx --test --test-concurrency=1 \"tests/assistant*.test.ts\"",
+
+    "test:consent": "node --env-file=.env.test --import tsx --test --test-concurrency=1 tests/assistantTerms.integration.test.ts tests/assistantConsent.integration.test.ts tests/assistantPreProvider.integration.test.ts",
+
+    "test:session": "node --env-file=.env.test --import tsx --test --test-concurrency=1 tests/assistantSession.integration.test.ts",
+
+    "test:validate": "npm run typecheck && npm run test:typecheck && npm run test:environment && npm test"
   },
   "keywords": [
     "finantech",

@@ -136,9 +136,14 @@ export async function getMarketIndicators(): Promise<{
   indicators.push(result.value);
 } else {
   console.error(
-    `Erro ao consultar ${SERIES[index].name}:`,
-    result.reason
-  );
+  `[Mercado] Erro ao consultar ${SERIES[index].name}.`,
+  {
+    name:
+      result.reason instanceof Error
+        ? result.reason.name
+        : "UnknownError",
+  }
+);
 
   errors.push(SERIES[index].name);
 }

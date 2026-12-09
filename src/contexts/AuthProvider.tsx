@@ -1,4 +1,3 @@
-
 import {
   useState,
   useEffect,
@@ -11,6 +10,7 @@ import { AuthContext } from "./AuthContext";
 
 import {
   authService,
+  AuthServiceError,
   type AuthUser,
   type TermsAcceptance,
 } from "../services/authService";
@@ -23,7 +23,17 @@ import {
 
 import { TERMS_VERSION } from "../config/terms";
 
-const TOKEN_KEY = "finantech-auth-token";
+import {
+  setSessionToken,
+  clearSessionToken,
+  getSessionSnapshot,
+  isCurrentSession,
+  subscribeToSessionExpired,
+} from "../utils/authSession";
+
+// ==========================================
+// 1. TIPAGEM
+// ==========================================
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -32,9 +42,9 @@ interface AuthProviderProps {
 export function AuthProvider({
   children,
 }: AuthProviderProps) {
-  // ==========================================
-  // 1. ESTADOS DE AUTENTICAÇÃO
-  // ==========================================
+  // ========================================
+  // 2. ESTADOS DE AUTENTICAÇÃO
+  // ========================================
 
   const [user, setUser] =
     useState<AuthUser | null>(null);
@@ -42,9 +52,12 @@ export function AuthProvider({
   const [loading, setLoading] =
     useState(true);
 
-  // ==========================================
-  // 2. ESTADOS DOS TERMOS DE USO
-  // ==========================================
+  const [authRevision, setAuthRevision] =
+    useState(0);
+
+  // ========================================
+  // 3. ESTADOS DOS TERMOS DE USO
+  // ========================================
 
   const [termsStatus, setTermsStatus] =
     useState<TermsStatus | null>(null);
@@ -60,10 +73,35 @@ export function AuthProvider({
   const sessionVersionRef = useRef(0);
 
   const acceptingTermsRef = useRef(false);
+  const mountedRef = useRef(false);
+  const authRequestRef = useRef<AbortController | null>(null);
+  const restoreRequestRef = useRef<AbortController | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
-  // ==========================================
-  // 3. LIMPAR ESTADOS DOS TERMOS
-  // ==========================================
+  const cancelAuthRequests = useCallback(() => {
+    sessionVersionRef.current += 1;
+    const auth = authRequestRef.current;
+    const restore = restoreRequestRef.current;
+    authRequestRef.current = null;
+    restoreRequestRef.current = null;
+    auth?.abort();
+    restore?.abort();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelAuthRequests();
+      termsRequestRef.current += 1;
+      acceptingTermsRef.current = false;
+    };
+  }, [cancelAuthRequests]);
+
+  // ========================================
+  // 4. LIMPAR ESTADOS DOS TERMOS
+  // ========================================
 
   const clearTermsState = useCallback(() => {
     termsRequestRef.current += 1;
@@ -75,18 +113,54 @@ export function AuthProvider({
     setTermsError(null);
   }, []);
 
-  // ==========================================
-  // 4. CONSULTAR STATUS DOS TERMOS
-  // ==========================================
+  // ========================================
+  // 5. ENCERRAR SESSÃO
+  // ========================================
+
+  const logout = useCallback((): void => {
+    cancelAuthRequests();
+    setRestoreError(null);
+
+    try {
+      // Remover o token, invalidar a geração
+      // e cancelar as requisições pendentes.
+
+      clearSessionToken();
+    } catch {
+      console.warn(
+        "[Autenticação] Não foi possível limpar o armazenamento da sessão."
+      );
+    } finally {
+      clearTermsState();
+
+      setUser(null);
+      setLoading(false);
+    }
+  }, [clearTermsState, cancelAuthRequests]);
+
+  // ========================================
+  // 6. MONITORAR EXPIRAÇÃO DA SESSÃO
+  // ========================================
+
+  useEffect(() => {
+    return subscribeToSessionExpired(
+      logout
+    );
+  }, [logout]);
+
+  // ========================================
+  // 7. CONSULTAR STATUS DOS TERMOS
+  // ========================================
 
   const refreshTermsStatus = useCallback(
     async (): Promise<void> => {
-      if (acceptingTermsRef.current) return;
+      if (!mountedRef.current || acceptingTermsRef.current) {
+        return;
+      }
 
-      const token =
-        sessionStorage.getItem(TOKEN_KEY);
+      const session = getSessionSnapshot();
 
-      if (!token) {
+      if (!session) {
         clearTermsState();
         return;
       }
@@ -94,13 +168,10 @@ export function AuthProvider({
       const requestId =
         ++termsRequestRef.current;
 
-      const sessionVersion =
-        sessionVersionRef.current;
-
       const isCurrentRequest = () =>
+        mountedRef.current &&
         requestId === termsRequestRef.current &&
-        sessionVersion === sessionVersionRef.current &&
-        sessionStorage.getItem(TOKEN_KEY) === token;
+        isCurrentSession(session);
 
       setTermsLoading(true);
       setTermsError(null);
@@ -113,7 +184,9 @@ export function AuthProvider({
 
         setTermsStatus(status);
 
-        if (status.currentVersion !== TERMS_VERSION) {
+        if (
+          status.currentVersion !== TERMS_VERSION
+        ) {
           setTermsError(
             "Uma nova versão dos Termos de Uso está disponível. Atualize a página para consultar o documento vigente."
           );
@@ -137,67 +210,64 @@ export function AuthProvider({
     [clearTermsState]
   );
 
-  // ==========================================
-  // 5. RESTAURAR SESSÃO
-  // ==========================================
+  // ========================================
+  // 8. RESTAURAR SESSÃO
+  // ========================================
 
   useEffect(() => {
-    let active = true;
-
-    const sessionVersion =
-      sessionVersionRef.current;
+    const controller = new AbortController();
+    restoreRequestRef.current = controller;
+    const sessionVersion = sessionVersionRef.current;
+    const session = getSessionSnapshot();
+    const isCurrentRestore = () =>
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      restoreRequestRef.current === controller &&
+      sessionVersion === sessionVersionRef.current &&
+      session !== null && isCurrentSession(session);
 
     async function restoreSession() {
-      const token =
-        sessionStorage.getItem(TOKEN_KEY);
-
-      if (!token) {
-        if (active) {
-          setLoading(false);
-        }
-
+      if (!session) {
+        setLoading(false);
         return;
       }
-
-      const isCurrentSession = () =>
-        active &&
-        sessionVersion === sessionVersionRef.current &&
-        sessionStorage.getItem(TOKEN_KEY) === token;
-
+      setLoading(true);
+      setRestoreError(null);
       try {
-        const { user: authenticatedUser } =
-          await authService.me(token);
-
-        if (!isCurrentSession()) return;
-
+        const { user: authenticatedUser } = await authService.me(
+          session.token, controller.signal
+        );
+        if (!isCurrentRestore()) return;
+        clearTermsState();
+        setTermsLoading(true);
         setUser(authenticatedUser);
-      } catch {
-        if (!isCurrentSession()) return;
-
-        sessionStorage.removeItem(TOKEN_KEY);
-
+        setAuthRevision(current => current + 1);
+      } catch (error) {
+        if (!isCurrentRestore()) return;
+        if (error instanceof AuthServiceError && error.status === 401) {
+          logout();
+          return;
+        }
+        // Falha fechada: manter o token, mas não liberar dados.
         setUser(null);
         clearTermsState();
+        setRestoreError("Não foi possível validar sua sessão. Tente novamente ou encerre a sessão.");
       } finally {
-        if (
-          active &&
-          sessionVersion === sessionVersionRef.current
-        ) {
-          setLoading(false);
-        }
+        if (isCurrentRestore()) setLoading(false);
       }
     }
-
     void restoreSession();
-
     return () => {
-      active = false;
+      if (restoreRequestRef.current === controller) {
+        restoreRequestRef.current = null;
+      }
+      controller.abort();
     };
-  }, [clearTermsState]);
+  }, [logout, clearTermsState, restoreAttempt]);
 
-  // ==========================================
-  // 6. CONSULTAR TERMOS APÓS AUTENTICAÇÃO
-  // ==========================================
+  // ========================================
+  // 9. CONSULTAR TERMOS APÓS AUTENTICAÇÃO
+  // ========================================
 
   const userId = user?.id;
 
@@ -214,96 +284,102 @@ export function AuthProvider({
     };
   }, [
     userId,
+    authRevision,
     refreshTermsStatus,
     clearTermsState,
   ]);
 
-  // ==========================================
-  // 7. LOGIN
-  // ==========================================
+  // ========================================
+  // 10. FINALIZAR AUTENTICAÇÃO
+  // ========================================
 
-  async function login(
-    email: string,
-    password: string
-  ): Promise<void> {
-    const sessionVersion =
-      ++sessionVersionRef.current;
+  function completeAuthentication(
+    token: string,
+    authenticatedUser: AuthUser
+  ): void {
+    // Armazenar o token, renovar a geração
+    // e cancelar requisições anteriores.
 
-    const response =
-      await authService.login(email, password);
-
-    if (
-      sessionVersion !== sessionVersionRef.current
-    ) {
-      return;
-    }
-
-    sessionStorage.setItem(
-      TOKEN_KEY,
-      response.token
-    );
+    setSessionToken(token);
+    setRestoreError(null);
 
     clearTermsState();
+
     setTermsLoading(true);
-    setUser(response.user);
+
+    setUser(authenticatedUser);
+
+    setAuthRevision(
+      (current) => current + 1
+    );
+
     setLoading(false);
   }
 
-  // ==========================================
-  // 8. CADASTRO
-  // ==========================================
+  // ========================================
+  // 11. LOGIN
+  // ========================================
+
+  async function runAuthentication(
+    request: (signal: AbortSignal) => Promise<{ token: string; user: AuthUser }>
+  ): Promise<void> {
+    const cancelled = () => new DOMException("Operação de autenticação cancelada.", "AbortError");
+    if (!mountedRef.current) throw cancelled();
+    cancelAuthRequests();
+    const controller = new AbortController();
+    authRequestRef.current = controller;
+    const version = sessionVersionRef.current;
+    const isCurrent = () => mountedRef.current &&
+      version === sessionVersionRef.current &&
+      authRequestRef.current === controller && !controller.signal.aborted;
+    try {
+      const response = await request(controller.signal);
+      if (!isCurrent()) throw cancelled();
+      completeAuthentication(response.token, response.user);
+    } catch (error) {
+      if (!isCurrent()) throw cancelled();
+      if (!user) logout();
+      throw error;
+    } finally {
+      if (isCurrent()) {
+        authRequestRef.current = null;
+        setLoading(false);
+      }
+    }
+  }
+
+  async function login(email: string, password: string): Promise<void> {
+    return runAuthentication(signal => authService.login(email, password, signal));
+  }
+
+  // ========================================
+  // 12. CADASTRO
+  // ========================================
 
   async function register(
-    name: string,
-    email: string,
-    password: string,
-    terms: TermsAcceptance
+    name: string, email: string, password: string, terms: TermsAcceptance
   ): Promise<void> {
-    const sessionVersion =
-      ++sessionVersionRef.current;
-
-    const response =
-      await authService.register(
-        name,
-        email,
-        password,
-        terms
-      );
-
-    if (
-      sessionVersion !== sessionVersionRef.current
-    ) {
-      return;
-    }
-
-    sessionStorage.setItem(
-      TOKEN_KEY,
-      response.token
-    );
-
-    clearTermsState();
-    setTermsLoading(true);
-    setUser(response.user);
-    setLoading(false);
+    return runAuthentication(signal => authService.register(name, email, password, terms, signal));
   }
 
-  // ==========================================
-  // 9. ACEITAR TERMOS DE USO
-  // ==========================================
+  // ========================================
+  // 13. ACEITAR TERMOS DE USO
+  // ========================================
 
   async function acceptCurrentTerms(
     version: string
   ): Promise<void> {
-    const token =
-      sessionStorage.getItem(TOKEN_KEY);
+    const session = getSessionSnapshot();
 
-    if (!user || !token) {
+    if (!mountedRef.current || !user || !session) {
       throw new Error(
         "Sua sessão expirou. Faça login novamente."
       );
     }
 
-    if (acceptingTermsRef.current) return;
+    if (acceptingTermsRef.current) {
+      return;
+    }
 
     if (
       termsLoading ||
@@ -321,13 +397,10 @@ export function AuthProvider({
     const requestId =
       ++termsRequestRef.current;
 
-    const sessionVersion =
-      sessionVersionRef.current;
-
     const isCurrentRequest = () =>
+      mountedRef.current &&
       requestId === termsRequestRef.current &&
-      sessionVersion === sessionVersionRef.current &&
-      sessionStorage.getItem(TOKEN_KEY) === token;
+      isCurrentSession(session);
 
     setTermsLoading(true);
     setTermsError(null);
@@ -340,7 +413,12 @@ export function AuthProvider({
       setTermsStatus(status);
 
       setUser((currentUser) => {
-        if (!currentUser) return null;
+        if (
+          !currentUser ||
+          !isCurrentSession(session)
+        ) {
+          return currentUser;
+        }
 
         return {
           ...currentUser,
@@ -370,24 +448,9 @@ export function AuthProvider({
     }
   }
 
-  // ==========================================
-  // 10. LOGOUT
-  // ==========================================
-
-  function logout() {
-    sessionVersionRef.current += 1;
-
-    sessionStorage.removeItem(TOKEN_KEY);
-
-    clearTermsState();
-
-    setUser(null);
-    setLoading(false);
-  }
-
-  // ==========================================
-  // 11. DISPONIBILIZAR CONTEXTO
-  // ==========================================
+  // ========================================
+  // 14. DISPONIBILIZAR CONTEXTO
+  // ========================================
 
   return (
     <AuthContext.Provider
@@ -405,7 +468,20 @@ export function AuthProvider({
         acceptCurrentTerms,
       }}
     >
-      {children}
+      {restoreError ? (
+        <main className="grid min-h-dvh place-items-center bg-slate-50 p-6">
+          <section className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h1 className="text-xl font-semibold text-slate-900">Validar sessão</h1>
+            <p role="alert" className="mt-3 text-sm text-slate-600">{restoreError}</p>
+            <button type="button" className="mt-5 w-full rounded-lg bg-blue-600 p-3 text-white" onClick={() => {
+              setLoading(true);
+              setRestoreError(null);
+              setRestoreAttempt(current => current + 1);
+            }}>Tentar novamente</button>
+            <button type="button" className="mt-3 w-full rounded-lg border border-slate-300 p-3" onClick={logout}>Encerrar sessão</button>
+          </section>
+        </main>
+      ) : children}
     </AuthContext.Provider>
   );
 }

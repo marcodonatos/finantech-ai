@@ -22,9 +22,9 @@ interface PrivacyPolicyProps {
 
 const PRIVACY_CONFIG = {
   version: "1.0",
-  updatedAt: "02/12/2026 (revisão preliminar)",
-  responsible: "A definir",
-  contactEmail: "A definir",
+  updatedAt: "03/12/2026 (revisão preliminar)",
+  responsible: "A definir antes da publicação",
+  contactEmail: "A definir antes da publicação",
 };
 
 // ==========================================
@@ -55,17 +55,18 @@ const sections = [
     icon: Database,
     title: "3. Dados coletados",
     paragraphs: [
-      "O FinanTech AI poderá tratar as seguintes informações:",
+      "O FinanTech AI poderá tratar as seguintes informações, conforme as funcionalidades utilizadas:",
     ],
     items: [
       "Nome e endereço de e-mail.",
-      "Credenciais de autenticação, com armazenamento de senha protegida por hash.",
-      "Receitas, despesas e categorias financeiras.",
-      "Metas financeiras e orçamentos.",
-      "Informações sobre investimentos cadastrados.",
-      "Perguntas e histórico recente de conversas com o assistente.",
-      "Registros de aceite dos Termos de Uso e de autorização para utilização da inteligência artificial, incluindo versão, situação e data registrada.",
-      "Informações técnicas necessárias à segurança e ao funcionamento da plataforma.",
+      "Senha fornecida durante a autenticação, armazenada no banco de dados exclusivamente na forma de hash.",
+      "Tokens temporários utilizados para autenticação e gerenciamento da sessão.",
+      "Descrições, datas, valores e categorias de receitas e despesas.",
+      "Metas financeiras, valores planejados e orçamentos.",
+      "Informações sobre investimentos cadastrados pelo usuário.",
+      "Perguntas e histórico recente de conversas com o Assistente IA, quando a funcionalidade estiver habilitada.",
+      "Registros atuais de aceite dos Termos de Uso e de consentimento para utilização da inteligência artificial.",
+      "Informações técnicas necessárias à segurança e ao funcionamento da plataforma, podendo incluir endereço IP e registros de acesso.",
     ],
   },
   {
@@ -100,11 +101,21 @@ const sections = [
     icon: Bot,
     title: "6. Assistente de inteligência artificial",
     paragraphs: [
-      "O FinanTech AI utiliza a API do Google Gemini para gerar respostas de inteligência artificial.",
-      "Na arquitetura atual, o assistente pode encaminhar resumos financeiros, metas, investimentos, orçamentos, perguntas e histórico recente da conversa ao serviço externo.",
-      "A utilização do assistente depende de autorização específica do usuário.",
-      "A modalidade gratuita do Google Gemini possui restrições relacionadas ao envio de informações pessoais e confidenciais. Enquanto a integração não for adequada, o assistente deverá permanecer restrito a testes com dados fictícios ou indisponível para usuários reais.",
-      "As respostas possuem caráter educativo e informativo e podem apresentar erros ou informações desatualizadas.",
+      "O FinanTech AI possui uma integração com a API do Google Gemini para geração de respostas de inteligência artificial.",
+
+      "Quando habilitado, o assistente poderá processar perguntas, histórico recente de conversas e informações resumidas sobre receitas, despesas, metas, investimentos e orçamentos.",
+
+      "A arquitetura busca limitar o envio de informações ao contexto necessário para responder às solicitações. A redução de informações não garante, por si só, a anonimização dos dados.",
+
+      "A utilização do assistente depende de autorização específica do usuário, que poderá ser revogada posteriormente.",
+
+      "A autorização do usuário não substitui as obrigações legais nem as condições contratuais aplicáveis ao processamento de dados por fornecedores externos.",
+
+      "A modalidade gratuita do Google Gemini possui restrições relacionadas ao envio de informações pessoais e confidenciais. A integração deverá permanecer restrita a testes com dados fictícios até a conclusão das adequações necessárias.",
+
+      "A disponibilização do assistente para usuários reais depende da revisão das condições de utilização, retenção, compartilhamento e proteção dos dados pelo fornecedor.",
+
+      "O assistente possui finalidade educativa e informativa. Suas respostas podem apresentar erros ou informações desatualizadas e não substituem orientação profissional especializada.",
     ],
   },
   {
@@ -112,13 +123,16 @@ const sections = [
     icon: Globe2,
     title: "7. Compartilhamento de informações",
     paragraphs: [
-      "A plataforma utiliza ou poderá utilizar os seguintes fornecedores externos:",
+      "A plataforma utiliza ou poderá utilizar fornecedores externos para armazenamento, hospedagem, segurança e processamento de informações.",
+      "O compartilhamento deverá observar as finalidades do tratamento, a necessidade das informações e as condições legais e contratuais aplicáveis.",
+      "As condições de tratamento, retenção e proteção de dados pelos fornecedores deverão ser verificadas antes da disponibilização pública da plataforma.",
     ],
     items: [
       "Neon: armazenamento dos dados no banco PostgreSQL.",
-      "Vercel: hospedagem planejada do frontend.",
-      "Render: hospedagem planejada do backend.",
-      "Google Gemini: processamento de inteligência artificial, observadas as restrições aplicáveis.",
+      "Vercel: hospedagem planejada do frontend e distribuição da aplicação.",
+      "Render: hospedagem planejada do backend e processamento das requisições.",
+      "Google Gemini: processamento de inteligência artificial, quando habilitado e observadas as restrições aplicáveis.",
+      "Autoridades competentes: quando o compartilhamento for exigido por obrigação legal ou determinação válida.",
     ],
   },
   {
@@ -127,7 +141,8 @@ const sections = [
     title: "8. Transferência internacional de dados",
     paragraphs: [
       "Os fornecedores utilizados poderão operar infraestruturas localizadas fora do Brasil.",
-      "Eventuais transferências internacionais deverão observar os mecanismos e requisitos previstos na LGPD e nas regulamentações aplicáveis.",
+      "Eventuais transferências internacionais deverão observar os mecanismos e requisitos previstos na LGPD e nas regulamentações da Autoridade Nacional de Proteção de Dados.",
+      "As regiões de hospedagem, os países de destino, as condições contratuais e os mecanismos de proteção aplicáveis deverão ser identificados e verificados antes da disponibilização pública da plataforma.",
     ],
   },
   {
@@ -135,17 +150,23 @@ const sections = [
     icon: Lock,
     title: "9. Segurança das informações",
     paragraphs: [
-      "A plataforma utiliza mecanismos técnicos destinados à proteção das informações dos usuários.",
+      "A plataforma utiliza mecanismos técnicos destinados a reduzir os riscos de acesso indevido, alteração, perda ou divulgação não autorizada de informações.",
+      "As medidas de segurança são revisadas durante o desenvolvimento e deverão ser verificadas no ambiente de produção.",
+      "Nenhum sistema é completamente imune a incidentes de segurança.",
     ],
     items: [
-      "Autenticação por tokens com validade de uma hora e verificação da existência da conta nas requisições protegidas.",
+      "Autenticação por tokens com validade de uma hora.",
+      "Verificação da existência da conta nas requisições protegidas.",
+      "Gerenciamento centralizado das sessões no navegador.",
+      "Mecanismos de cancelamento de requisições autenticadas durante alterações de sessão.",
+      "Controle do tempo de espera das requisições.",
       "Confirmação da senha atual e confirmação textual para exclusão da conta.",
       "Proteção de senhas por hash.",
       "Validação das informações recebidas.",
       "Controle de acesso aos dados de cada usuário.",
       "Limitação de requisições.",
-      "Proteção das credenciais dos serviços externos.",
-      "Nenhum sistema é completamente imune a incidentes de segurança.",
+      "Medidas destinadas à proteção das credenciais dos serviços externos.",
+      "Comunicação criptografada por HTTPS como requisito para disponibilização em produção.",
     ],
   },
   {
@@ -153,11 +174,14 @@ const sections = [
     icon: Clock,
     title: "10. Armazenamento e retenção",
     paragraphs: [
-      "Os dados serão mantidos pelo período necessário ao cumprimento das finalidades do tratamento e das obrigações legais aplicáveis.",
-      "Na implementação atual, os dados cadastrais e financeiros são mantidos enquanto a conta existir, salvo exclusão individual dos registros financeiros ou outras hipóteses aplicáveis. Não há exclusão automática por inatividade.",
+      "Os dados deverão ser mantidos pelo período necessário ao cumprimento das finalidades do tratamento e das obrigações legais aplicáveis.",
+      "Na implementação atual, os dados cadastrais e financeiros são mantidos enquanto a conta existir, salvo exclusão individual dos registros financeiros ou outras hipóteses aplicáveis.",
+      "Não existe atualmente uma rotina automática de exclusão de contas por inatividade.",
       "A exclusão da conta remove os registros associados do banco de dados ativo, incluindo os registros atuais de aceite e consentimento. Não há histórico separado desses registros nesta versão.",
-      "Cópias de segurança e registros mantidos por fornecedores externos podem permanecer sujeitos a ciclos próprios de retenção e recuperação. A exclusão no banco ativo não garante a eliminação imediata dessas cópias.",
-      "Os prazos efetivos de logs e backups, as medidas aplicáveis à restauração de cópias e as exceções de conservação por obrigação legal deverão ser definidos e verificados antes da publicação definitiva desta política.",
+      "Cópias de segurança e registros mantidos por fornecedores externos podem permanecer sujeitos a ciclos próprios de retenção e recuperação.",
+      "A exclusão no banco de dados ativo não garante a eliminação imediata de cópias de segurança ou informações anteriormente processadas por terceiros.",
+      "Determinadas informações poderão estar sujeitas à conservação por obrigação legal ou outras hipóteses previstas na legislação aplicável.",
+      "Os prazos efetivos de retenção de logs e backups, as medidas aplicáveis à restauração de cópias e os procedimentos de conservação legal deverão ser definidos e verificados antes da disponibilização pública da plataforma.",
     ],
   },
   {
@@ -166,6 +190,7 @@ const sections = [
     title: "11. Direitos dos usuários",
     paragraphs: [
       "Nos termos da LGPD, os usuários poderão solicitar, conforme aplicável:",
+      "A plataforma disponibiliza funcionalidades de exportação, exclusão de conta e revogação do consentimento. Os demais direitos deverão ser atendidos por meio de um canal de privacidade, cujo procedimento será definido antes da disponibilização pública.",
     ],
     items: [
       "Confirmação da existência de tratamento.",
@@ -179,6 +204,7 @@ const sections = [
       "Informações sobre a possibilidade de não fornecer consentimento e suas consequências.",
       "Revisão de decisões exclusivamente automatizadas que afetem seus interesses.",
       "Peticionamento perante a Autoridade Nacional de Proteção de Dados.",
+      "Oposição ao tratamento de dados realizado em desconformidade com a legislação, nas hipóteses aplicáveis.",
     ],
   },
   {
@@ -230,19 +256,33 @@ const sections = [
       "O acesso desse público depende da implementação dos controles necessários. O Assistente IA deverá permanecer restrito a maiores de 18 anos, observadas também as demais condições do fornecedor.",
     ],
   },
-  {
+ {
     id: "browser-storage",
     icon: Database,
     title: "17. Armazenamento no navegador",
     paragraphs: [
       "O FinanTech AI utiliza mecanismos de armazenamento no navegador, como sessionStorage e localStorage, para gerenciamento da sessão e determinadas preferências e funcionalidades.",
-      "O token de autenticação possui validade de uma hora e é removido do armazenamento da sessão ao sair da conta ou após a confirmação de sua exclusão. Preferências locais podem permanecer no navegador até serem removidas.",
+      "O token de autenticação é armazenado no sessionStorage e possui validade de uma hora.",
+      "Ao sair da conta, a aplicação invalida a sessão local e realiza a remoção do token do armazenamento do navegador.",
+      "O encerramento da sessão local não implica necessariamente a revogação imediata de um token anteriormente emitido pelo servidor.",
+      "Preferências locais poderão permanecer no navegador até serem removidas pelo usuário ou pela aplicação.",
+      "A utilização de dispositivos compartilhados exige cuidados adicionais. Recomenda-se encerrar a sessão após a utilização da plataforma.",
+    ],
+  },
+  {
+    id: "security-incidents",
+    icon: ShieldCheck,
+    title: "18. Incidentes de segurança",
+    paragraphs: [
+      "Incidentes de segurança envolvendo dados pessoais deverão ser avaliados quanto à natureza, extensão e possíveis impactos aos titulares.",
+      "Quando exigido pela legislação aplicável, deverão ser realizadas as comunicações à Autoridade Nacional de Proteção de Dados e aos titulares afetados.",
+      "Os procedimentos de identificação, contenção, investigação, registro e comunicação de incidentes deverão ser definidos antes da disponibilização pública da plataforma.",
     ],
   },
   {
     id: "updates",
     icon: FileText,
-    title: "18. Alterações nesta política",
+    title: "19. Alterações nesta política",
     paragraphs: [
       "Esta Política de Privacidade poderá ser atualizada em razão de alterações nas funcionalidades, nos serviços utilizados ou nas obrigações legais.",
       "Alterações relevantes deverão ser comunicadas aos usuários.",
@@ -251,7 +291,7 @@ const sections = [
   {
     id: "contact",
     icon: Mail,
-    title: "19. Contato",
+    title: "20. Contato",
     paragraphs: [
       "Para dúvidas ou solicitações relacionadas à proteção de dados pessoais, utilize o canal de privacidade da plataforma.",
       `E-mail: ${PRIVACY_CONFIG.contactEmail}`,

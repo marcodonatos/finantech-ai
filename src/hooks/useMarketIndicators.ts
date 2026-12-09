@@ -21,7 +21,15 @@ export function useMarketIndicators() {
       setIndicators(result.indicators);
       setErrors(result.errors);
     } catch (error) {
-      console.error("Erro ao atualizar indicadores:", error);
+      console.error(
+        "[Mercado] Erro ao atualizar indicadores.",
+        {
+          name:
+            error instanceof Error
+              ? error.name
+              : "UnknownError",
+        }
+      );
 
       setErrors([
         "Não foi possível consultar os indicadores",

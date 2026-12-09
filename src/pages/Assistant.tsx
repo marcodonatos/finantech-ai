@@ -14,7 +14,15 @@ import {
 import ReactMarkdown from "react-markdown";
 import AIConsentCard from "../components/assistant/AIConsentCard";
 import { getAIConsent, acceptAIConsent, revokeAIConsent, type AIConsent } from "../services/aiConsentService";
-import { API_BASE_URL } from "../config/api";
+import {
+  authenticatedFetch,
+} from "../services/authenticatedFetch";
+
+import {
+  getSessionToken,
+  getSessionSnapshot,
+  isCurrentSession as isAuthSessionCurrent,
+} from "../utils/authSession";
 
 interface Message {
   id: string;
@@ -22,15 +30,17 @@ interface Message {
   content: string;
 }
 
-interface AssistantResponse {
-  reply: string;
-}
 
 const MAX_MESSAGE_LENGTH = 1000;
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_HISTORY_MESSAGE_LENGTH = 4000;
 const MAX_HISTORY_BYTES = 24 * 1024;
-const REQUEST_TIMEOUT_MS = 45_000;
+const MAX_RESPONSE_BYTES = 128 * 1024;
+
+// Limites adicionais de segurança
+const MAX_CONVERSATION_MESSAGES = 100;
+const MAX_REPLY_LENGTH = 16_000;
+
 
 const suggestions = [
   "Como estão minhas finanças?",
@@ -46,96 +56,424 @@ const initialMessage: Message = {
     "Olá! Sou o assistente financeiro do FinanTech AI, agora integrado ao Google Gemini. Posso analisar suas movimentações e ajudar você a organizar melhor suas finanças. Como posso ajudar?",
 };
 
+
+
+async function readBoundedJSON(response: Response): Promise<unknown> {
+  if (!response.body) {
+    throw new Error("O servidor retornou uma resposta vazia.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let text = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        throw new Error("A resposta excedeu o limite permitido.");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return JSON.parse(text) as unknown;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 export default function Assistant() {
-  const [messages, setMessages] = useState<Message[]>([
-    initialMessage,
-  ]);
+  // ==========================================
+  // 1. ESTADOS DA CONVERSA
+  // ==========================================
+
+  const [messages, setMessages] =
+    useState<Message[]>([initialMessage]);
 
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const [consent, setConsent] = useState<AIConsent | null>(null);
-  const [consentLoading, setConsentLoading] = useState(true);
-  const [consentError, setConsentError] = useState<string | null>(null);
+  const [loading, setLoading] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
+  // ==========================================
+  // 2. ESTADOS DO CONSENTIMENTO
+  // ==========================================
+
+  const [consent, setConsent] =
+    useState<AIConsent | null>(null);
+
+  const [consentLoading, setConsentLoading] =
+    useState(true);
+
+  const [consentError, setConsentError] =
+    useState<string | null>(null);
+
+  // ==========================================
+  // 3. CONTROLE DE REQUISIÇÕES
+  // ==========================================
+
   const consentBusy = useRef(false);
+  const consentControllerRef = useRef<AbortController | null>(null);
+
+  const sendingRef = useRef(false);
+
+  const mountedRef = useRef(false);
+
+  const lifecycleRef = useRef(0);
+
+  const componentSessionRef = useRef<
+    ReturnType<typeof getSessionSnapshot>
+  >(null);
+
+  const controllerRef =
+    useRef<AbortController | null>(null);
+
+  const messagesContainerRef =
+    useRef<HTMLDivElement | null>(null);
+
+  // ==========================================
+  // 4. PROTEÇÃO DA SESSÃO
+  // ==========================================
+
+ 
+  function isCurrentSession(
+    token: string,
+    lifecycle: number
+  ): boolean {
+    const session =
+      componentSessionRef.current;
+
+    return (
+      mountedRef.current &&
+      lifecycleRef.current === lifecycle &&
+      session !== null &&
+      session.token === token &&
+      isAuthSessionCurrent(session)
+    );
+  }
+
+
+  // ==========================================
+  // 5. CONSULTAR CONSENTIMENTO
+  // ==========================================
 
   async function refreshConsent() {
-    if (consentBusy.current) return;
+    if (
+      !mountedRef.current ||
+      consentBusy.current
+    ) {
+      return;
+    }
+
+    const token = getSessionToken();
+
+    if (!token) {
+      setConsent(null);
+      setConsentLoading(false);
+
+      setMessages([initialMessage]);
+      setInput("");
+      setError(null);
+
+      setConsentError(
+        "Sua sessão expirou. Faça login novamente."
+      );
+
+      return;
+    }
+
+    const lifecycle = lifecycleRef.current;
+
+    if (!isCurrentSession(token, lifecycle)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    consentControllerRef.current = controller;
+    const isCurrentOperation = () =>
+      isCurrentSession(token, lifecycle) &&
+      consentControllerRef.current === controller &&
+      !controller.signal.aborted;
+
     consentBusy.current = true;
+
     setConsentLoading(true);
     setConsentError(null);
     setConsent(null);
+
     try {
-      setConsent(await getAIConsent());
+      const status = await getAIConsent(controller.signal);
+
+      if (!isCurrentOperation()) {
+        return;
+      }
+
+      setConsent(status);
+
+      if (!status.accepted) {
+        setMessages([initialMessage]);
+        setInput("");
+        setError(null);
+      }
     } catch (err) {
-      setConsentError(err instanceof Error ? err.message : "Não foi possível consultar a autorização.");
+        if (!isCurrentOperation()) {
+          return;
+        }
+
+        setConsent(null);
+
+        setMessages([initialMessage]);
+        setInput("");
+        setError(null);
+
+        setConsentError(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível consultar a autorização."
+        );
     } finally {
-      consentBusy.current = false;
-      setConsentLoading(false);
+      if (isCurrentOperation()) {
+        consentControllerRef.current = null;
+        consentBusy.current = false;
+        setConsentLoading(false);
+      }
     }
   }
 
+  // ==========================================
+  // 6. INICIALIZAÇÃO E LIMPEZA
+  // ==========================================
+
   useEffect(() => {
+    mountedRef.current = true;
+
+    lifecycleRef.current += 1;
+
+    componentSessionRef.current =
+    getSessionSnapshot();
+
+    consentBusy.current = false;
+
     void refreshConsent();
+
+    return () => {
+      mountedRef.current = false;
+
+      lifecycleRef.current += 1;
+
+      componentSessionRef.current = null;
+
+      consentControllerRef.current?.abort();
+      consentControllerRef.current = null;
+
+      controllerRef.current?.abort();
+
+      controllerRef.current = null;
+
+      sendingRef.current = false;
+
+      consentBusy.current = false;
+    };
   }, []);
 
+  // ==========================================
+  // 7. CONCEDER CONSENTIMENTO
+  // ==========================================
+
   async function handleAccept() {
-    if (!consent || consentBusy.current) return;
+    if (
+      !mountedRef.current ||
+      !consent ||
+      consentBusy.current
+    ) {
+      return;
+    }
+
+    const token = getSessionToken();
+
+    if (!token) return;
+
+    const lifecycle = lifecycleRef.current;
+
+    if (!isCurrentSession(token, lifecycle)) {
+      return;
+    }
+
+    const version = consent.currentVersion;
+
+    const controller = new AbortController();
+    consentControllerRef.current = controller;
+    const isCurrentOperation = () =>
+      isCurrentSession(token, lifecycle) &&
+      consentControllerRef.current === controller &&
+      !controller.signal.aborted;
+
     consentBusy.current = true;
+
     setConsentLoading(true);
     setConsentError(null);
+
     try {
-      setConsent(await acceptAIConsent(consent.currentVersion));
-    } catch (err) {
-      setConsentError(err instanceof Error ? err.message : "Não foi possível autorizar.");
+      const status =
+        await acceptAIConsent(version, controller.signal);
+
+      if (!isCurrentOperation()) {
+        return;
+      }
+
+      setConsent(status);
+    } catch {
+      if (!isCurrentOperation()) {
+        return;
+      }
+
+      setConsent(null);
+      setConsentError(
+        "Não foi possível confirmar a autorização. Consulte novamente o status antes de continuar."
+      );
     } finally {
-      consentBusy.current = false;
-      setConsentLoading(false);
+      if (isCurrentOperation()) {
+        consentControllerRef.current = null;
+        consentBusy.current = false;
+        setConsentLoading(false);
+      }
     }
   }
+
+  // ==========================================
+  // 8. REVOGAR CONSENTIMENTO
+  // ==========================================
 
   async function handleRevoke() {
-    if (sendingRef.current || consentBusy.current) return;
-    if (!window.confirm("Revogar a autorização e limpar a conversa?")) return;
+    if (
+      !mountedRef.current ||
+      sendingRef.current ||
+      consentBusy.current
+    ) {
+      return;
+    }
+
+    if (
+      !window.confirm(
+        "Revogar a autorização e limpar a conversa?"
+      )
+    ) {
+      return;
+    }
+
+    const token = getSessionToken();
+
+    if (!token) return;
+
+    const lifecycle = lifecycleRef.current;
+
+    if (!isCurrentSession(token, lifecycle)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    consentControllerRef.current = controller;
+    const isCurrentOperation = () =>
+      isCurrentSession(token, lifecycle) &&
+      consentControllerRef.current === controller &&
+      !controller.signal.aborted;
+
     consentBusy.current = true;
+
     setConsentLoading(true);
     setConsentError(null);
+
     setMessages([initialMessage]);
     setInput("");
     setError(null);
+
     try {
-      setConsent(await revokeAIConsent());
+      const status =
+        await revokeAIConsent(controller.signal);
+
+      if (!isCurrentOperation()) {
+        return;
+      }
+
+      setConsent(status);
     } catch (err) {
+      if (!isCurrentOperation()) {
+        return;
+      }
+
       setConsent(null);
-      setConsentError(err instanceof Error ? err.message : "Não foi possível revogar a autorização.");
+
+      setConsentError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível revogar a autorização."
+      );
     } finally {
-      consentBusy.current = false;
-      setConsentLoading(false);
+      if (isCurrentOperation()) {
+        consentControllerRef.current = null;
+        consentBusy.current = false;
+        setConsentLoading(false);
+      }
     }
   }
 
-  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
-  const sendingRef = useRef(false);
+  // ==========================================
+  // 9. ROLAGEM AUTOMÁTICA
+  // ==========================================
 
   useEffect(() => {
-    const container = messagesContainerRef.current;
+    const container =
+      messagesContainerRef.current;
+
     if (container) {
-      container.scrollTop = container.scrollHeight;
+      container.scrollTop =
+        container.scrollHeight;
     }
-  }, [messages, loading, consent?.accepted, consentLoading]);
+  }, [
+    messages,
+    loading,
+    consent?.accepted,
+    consentLoading,
+  ]);
+
+  // ==========================================
+  // 10. NOVA CONVERSA
+  // ==========================================
 
   function startNewConversation() {
-    if (sendingRef.current) return;
+    if (
+      sendingRef.current ||
+      consentBusy.current
+    ) {
+      return;
+    }
+
     setMessages([initialMessage]);
     setInput("");
     setError(null);
   }
+
+  // ==========================================
+  // 11. ENVIAR MENSAGEM
+  // ==========================================
 
   async function sendMessage(text: string) {
     const question = text.trim();
 
-    if (!question || sendingRef.current || consentBusy.current || !consent?.accepted) {
+    if (
+      !mountedRef.current ||
+      !question ||
+      sendingRef.current ||
+      consentBusy.current ||
+      !consent?.accepted
+    ) {
       return;
     }
 
@@ -143,47 +481,63 @@ export default function Assistant() {
       setError(
         `A pergunta deve ter no máximo ${MAX_MESSAGE_LENGTH} caracteres.`
       );
+
       return;
     }
 
-    const token = sessionStorage.getItem(
-      "finantech-auth-token"
-    );
+    const token = getSessionToken();
 
     if (!token) {
       setError(
-        "Sua sessão não foi encontrada. Faça login novamente."
+        "Sua sessão expirou. Faça login novamente."
       );
+
       return;
     }
 
-   // Somente mensagens anteriores; exclui a saudação local.
+    const lifecycle = lifecycleRef.current;
+
+    if (!isCurrentSession(token, lifecycle)) {
+      return;
+    }
+
+    // ========================================
+    // 12. PREPARAR HISTÓRICO
+    // ========================================
+
     const history = messages
-      .filter((message) => message.id !== "welcome")
+      .filter(
+        (message) => message.id !== "welcome"
+      )
       .slice(-MAX_HISTORY_MESSAGES)
       .map(({ role, content }) => ({
         role,
+
         content: content
           .trim()
-          .slice(0, MAX_HISTORY_MESSAGE_LENGTH),
+          .slice(
+            0,
+            MAX_HISTORY_MESSAGE_LENGTH
+          ),
       }))
-      .filter((message) => message.content.length > 0);
+      .filter(
+        (message) => message.content.length > 0
+      );
 
-    // Limita o tamanho do histórico em bytes.
     const encoder = new TextEncoder();
 
     while (
       history.length > 0 &&
-      encoder.encode(JSON.stringify(history)).byteLength >
-        MAX_HISTORY_BYTES
+      encoder.encode(
+        JSON.stringify(history)
+      ).byteLength > MAX_HISTORY_BYTES
     ) {
       history.shift();
     }
 
-    sendingRef.current = true;
-    setLoading(true);
-    setError(null);
-    setInput("");
+    // ========================================
+    // 13. PREPARAR REQUISIÇÃO
+    // ========================================
 
     const userMessage: Message = {
       id: crypto.randomUUID(),
@@ -191,28 +545,38 @@ export default function Assistant() {
       content: question,
     };
 
-    setMessages((previous) => [
-      ...previous,
-      userMessage,
-    ]);
-
     const controller = new AbortController();
 
-    const timeoutId = window.setTimeout(
-      () => controller.abort(),
-      REQUEST_TIMEOUT_MS
+    controllerRef.current = controller;
+
+    sendingRef.current = true;
+
+    setLoading(true);
+    setError(null);
+    setInput("");
+
+    setMessages((previous) =>
+      [...previous, userMessage].slice(
+        -MAX_CONVERSATION_MESSAGES
+      )
     );
 
+    const isCurrentRequest = () =>
+      isCurrentSession(token, lifecycle) &&
+      controllerRef.current === controller;
+
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/assistant/chat`,
+      // ======================================
+      // 14. COMUNICAÇÃO CENTRALIZADA
+      // ======================================
+
+      const response = await authenticatedFetch(
+        "/assistant/chat",
         {
           method: "POST",
+
           signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
+
           body: JSON.stringify({
             message: question,
             history,
@@ -220,31 +584,96 @@ export default function Assistant() {
         }
       );
 
-      const data: Partial<AssistantResponse> & {
-        message?: string;
-        code?: string;
-      } = await response.json();
+      if (!isCurrentRequest()) {
+        void response.body?.cancel().catch(() => undefined);
+        return;
+      }
 
-      if (response.status === 403 && data.code === "AI_CONSENT_REQUIRED") {
+      // Apenas respostas de sucesso precisam de JSON.
+      let rawData: unknown = null;
+      if (response.ok) {
+        rawData = await readBoundedJSON(response);
+      } else {
+        void response.body?.cancel().catch(() => undefined);
+      }
+
+      if (!isCurrentRequest()) return;
+
+      if (controller.signal.aborted) {
+        throw new Error(
+          "A requisição foi interrompida."
+        );
+      }
+
+      const data =
+        rawData &&
+        typeof rawData === "object" &&
+        !Array.isArray(rawData)
+          ? rawData as Record<string, unknown>
+          : null;
+
+      // ======================================
+      // 15. CONSENTIMENTO INVÁLIDO
+      // ======================================
+
+      if (
+        response.status === 403
+      ) {
         setMessages([initialMessage]);
         setInput("");
+        setError(null);
+        setConsent(null);
+
         await refreshConsent();
+
         return;
+      }
+
+      // ======================================
+      // 16. TRATAR ERROS HTTP
+      // ======================================
+
+      if (response.status === 429) {
+        throw new Error(
+          "Limite de solicitações atingido. Aguarde alguns instantes antes de tentar novamente."
+        );
+      }
+
+      if (response.status === 503) {
+        throw new Error(
+          "O Assistente IA está temporariamente indisponível."
+        );
+      }
+
+      if (response.status === 504) {
+        throw new Error(
+          "O assistente demorou mais que o esperado para responder."
+        );
+      }
+
+      if (response.status === 413) {
+        throw new Error(
+          "O volume de informações excedeu o limite permitido pelo assistente."
+        );
       }
 
       if (!response.ok) {
         throw new Error(
-          data.message ||
-            "Não foi possível consultar o assistente."
+          "Não foi possível consultar o assistente. Tente novamente."
         );
       }
 
+      // ======================================
+      // 17. VALIDAR RESPOSTA
+      // ======================================
+
       if (
-        typeof data.reply !== "string" ||
-        !data.reply.trim()
+        typeof data?.reply !== "string" ||
+        !data.reply.trim() ||
+        data.reply.length > MAX_REPLY_LENGTH
       ) {
         throw new Error(
-          "O assistente retornou uma resposta vazia."
+          "O assistente retornou uma resposta inválida."
         );
       }
 
@@ -254,34 +683,59 @@ export default function Assistant() {
         content: data.reply,
       };
 
-      setMessages((previous) => [
-        ...previous,
-        assistantMessage,
-      ]);
-    } catch (err) {
-      const message =
-        controller.signal.aborted
-          ? "O assistente demorou mais que o esperado para responder. Tente novamente."
-          : err instanceof Error
-          ? err.message
-          : "Ocorreu um erro inesperado.";
-
-      setError(
-        message === "Failed to fetch"
-          ? "Não foi possível conectar ao backend. Verifique se a API está funcionando."
-          : message
-      );
-
-      // Remove a mensagem que falhou para não duplicar no reenvio.
       setMessages((previous) =>
-        previous.filter((item) => item.id !== userMessage.id)
+        [...previous, assistantMessage].slice(
+          -MAX_CONVERSATION_MESSAGES
+        )
       );
-      // Mantém a pergunta no campo para permitir nova tentativa
+
+    } catch (err) {
+      if (!isCurrentRequest()) return;
+
+      // Cancelamento intencional não deve
+      // produzir mensagem de timeout.
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const message = err instanceof Error &&
+        (err.name === "TimeoutError" || err.name === "AbortError")
+        ? "O assistente demorou mais que o esperado para responder. Tente novamente."
+        : err instanceof SyntaxError
+          ? "O servidor retornou uma resposta inválida."
+          : err instanceof Error
+            ? err.message
+            : "Ocorreu um erro inesperado.";
+
+      setError(message);
+
+      // Remover pergunta que falhou.
+
+      setMessages((previous) =>
+        previous.filter(
+          (item) => item.id !== userMessage.id
+        )
+      );
+
+      // Permitir nova tentativa.
+
       setInput(question);
+
     } finally {
-      sendingRef.current = false;
-      setLoading(false);
-      window.clearTimeout(timeoutId);
+      if (
+        controllerRef.current === controller
+      ) {
+        controllerRef.current = null;
+
+        sendingRef.current = false;
+
+        if (
+          isCurrentSession(token, lifecycle)
+        ) {
+          setLoading(false);
+        }
+      }
     }
   }
 
@@ -396,7 +850,7 @@ export default function Assistant() {
                     : "bg-blue-600 text-white"
                 }`}
               >
-                
+
                 {message.role === "assistant" ? (
                   <ReactMarkdown
                     skipHtml
@@ -473,7 +927,7 @@ export default function Assistant() {
             </div>
           )}
 
-          
+
         </div>
 
         {/* Mensagem de erro */}
@@ -528,9 +982,15 @@ export default function Assistant() {
             </button>
           </form>
 
-          <p className="mt-2 text-center text-xs text-slate-400">
+          <p className="mt-2 text-center text-xs text-slate-500">
             As respostas são educativas e não substituem
             orientação financeira profissional.
+          </p>
+
+          <p className="mt-1 text-center text-xs text-slate-500">
+            Não compartilhe senhas, CPF, dados bancários,
+            números de cartões ou outras informações
+            confidenciais.
           </p>
         </div>
       </div>

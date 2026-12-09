@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 
 import "./App.css";
@@ -24,6 +23,7 @@ import { TERMS_VERSION } from "./config/terms";
 
 // Hooks
 import { useAuth } from "./hooks/useAuth";
+import { getSessionGeneration } from "./utils/authSession";
 import { useTransactions } from "./hooks/useTransactions";
 import { useGoals } from "./hooks/useGoals";
 import { useInvestments } from "./hooks/useInvestments";
@@ -331,7 +331,7 @@ function AuthenticatedApp({
 // 6. COMPONENTE PRINCIPAL
 // ==========================================
 
-export default function App() {
+function SessionApp() {
   const {
     user,
     loading,
@@ -388,7 +388,6 @@ export default function App() {
           dos documentos legais */}
 
       <div
-        key={user?.id ?? "guest"}
         hidden={legalPage !== null}
       >
 
@@ -439,4 +438,17 @@ export default function App() {
 
     </>
   );
+}
+
+// Reinicializar toda a interface quando a sessão mudar.
+export default function App() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  const sessionKey = `${user?.id ?? "guest"}:${getSessionGeneration()}`;
+
+  return <SessionApp key={sessionKey} />;
 }

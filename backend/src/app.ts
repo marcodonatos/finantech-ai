@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 
 import express, {
@@ -27,15 +26,57 @@ const isProduction =
   process.env.NODE_ENV === "production";
 
 // ==========================================
-// 1. SEGURANÇA DOS CABEÇALHOS HTTP
+// 1. CONFIGURAÇÃO DO PROXY REVERSO
+// ==========================================
+
+const trustProxyHops =
+  process.env.TRUST_PROXY_HOPS?.trim();
+
+if (isProduction && !trustProxyHops) {
+  throw new Error(
+    "TRUST_PROXY_HOPS deve ser configurada em produção."
+  );
+}
+
+const proxyValue = trustProxyHops ?? "0";
+
+if (!/^\d+$/.test(proxyValue)) {
+  throw new Error(
+    "TRUST_PROXY_HOPS deve ser um número inteiro não negativo."
+  );
+}
+
+const proxyHops = Number(proxyValue);
+
+if (!Number.isSafeInteger(proxyHops)) {
+  throw new Error(
+    "TRUST_PROXY_HOPS inválido."
+  );
+}
+
+app.set("trust proxy", proxyHops);
+
+// ==========================================
+// 2. SEGURANÇA DOS CABEÇALHOS HTTP
 // ==========================================
 
 app.disable("x-powered-by");
 
 app.use(helmet());
 
+// Impede o armazenamento de respostas da API
+// em caches HTTP do navegador e intermediários.
+app.use("/api", (_req, res, next) => {
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
+
+  next();
+});
+
 // ==========================================
-// 2. CONFIGURAÇÃO DO CORS
+// 3. CONFIGURAÇÃO DO CORS
 // ==========================================
 
 const configuredOrigins = (
@@ -44,6 +85,49 @@ const configuredOrigins = (
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+if (
+  isProduction &&
+  configuredOrigins.length === 0
+) {
+  throw new Error(
+    "FRONTEND_URL deve ser configurada em produção."
+  );
+}
+
+for (const origin of configuredOrigins) {
+  let parsedOrigin: URL;
+
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    throw new Error(
+      "FRONTEND_URL contém uma origem inválida."
+    );
+  }
+
+  const validProtocol =
+    parsedOrigin.protocol === "http:" ||
+    parsedOrigin.protocol === "https:";
+
+  if (
+    !validProtocol ||
+    parsedOrigin.origin !== origin
+  ) {
+    throw new Error(
+      "FRONTEND_URL deve conter apenas origens HTTP ou HTTPS válidas."
+    );
+  }
+
+  if (
+    isProduction &&
+    parsedOrigin.protocol !== "https:"
+  ) {
+    throw new Error(
+      "FRONTEND_URL deve utilizar HTTPS em produção."
+    );
+  }
+}
 
 const allowedOrigins = new Set([
   ...configuredOrigins,
@@ -95,14 +179,30 @@ app.use(
 );
 
 // ==========================================
-// 3. LIMITADOR GERAL DA API
+// 4. VERIFICAÇÃO DA API
+// ==========================================
+
+app.get("/api/health", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+
+  res.status(200).json({
+    status: "ok",
+    message: "FinanTech AI API funcionando!",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ==========================================
+// 5. LIMITADOR GERAL DA API
 // ==========================================
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
+
   limit: 300,
 
   standardHeaders: "draft-7",
+
   legacyHeaders: false,
 
   message: {
@@ -111,15 +211,19 @@ const apiLimiter = rateLimit({
   },
 });
 
+app.use("/api", apiLimiter);
+
 // ==========================================
-// 4. PROTEÇÃO DA AUTENTICAÇÃO
+// 6. PROTEÇÃO DA AUTENTICAÇÃO
 // ==========================================
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
+
   limit: 10,
 
   standardHeaders: "draft-7",
+
   legacyHeaders: false,
 
   skipSuccessfulRequests: true,
@@ -130,10 +234,12 @@ const authLimiter = rateLimit({
   },
 });
 
-app.use("/api", apiLimiter);
+app.post("/api/auth/login", authLimiter);
+
+app.post("/api/auth/register", authLimiter);
 
 // ==========================================
-// 5. PROCESSAMENTO JSON
+// 7. PROCESSAMENTO JSON
 // ==========================================
 
 app.use(
@@ -143,35 +249,25 @@ app.use(
 );
 
 // ==========================================
-// 6. ROTAS DE AUTENTICAÇÃO
+// 8. ROTAS DE AUTENTICAÇÃO
 // ==========================================
 
-app.use(
-  "/api/auth",
-  authLimiter,
-  authRoutes
-);
+app.use("/api/auth", authRoutes);
 
 // ==========================================
-// 7. ROTAS DOS TERMOS DE USO
+// 9. ROTAS DOS TERMOS DE USO
 // ==========================================
 
-app.use(
-  "/api/terms",
-  termsRoutes
-);
+app.use("/api/terms", termsRoutes);
 
 // ==========================================
-// 7.1. GERENCIAMENTO DA CONTA E PRIVACIDADE
+// 10. GERENCIAMENTO DA CONTA E PRIVACIDADE
 // ==========================================
 
-app.use(
-  "/api/account",
-  accountRoutes
-);
+app.use("/api/account", accountRoutes);
 
 // ==========================================
-// 8. ROTAS FINANCEIRAS
+// 11. ROTAS FINANCEIRAS
 // ==========================================
 
 app.use(
@@ -179,15 +275,9 @@ app.use(
   transactionRoutes
 );
 
-app.use(
-  "/api/goals",
-  goalRoutes
-);
+app.use("/api/goals", goalRoutes);
 
-app.use(
-  "/api/budgets",
-  budgetRoutes
-);
+app.use("/api/budgets", budgetRoutes);
 
 app.use(
   "/api/investments",
@@ -195,7 +285,7 @@ app.use(
 );
 
 // ==========================================
-// 9. CONSENTIMENTO E ASSISTENTE IA
+// 12. CONSENTIMENTO E ASSISTENTE IA
 // ==========================================
 
 app.use(
@@ -209,46 +299,64 @@ app.use(
 );
 
 // ==========================================
-// 10. VERIFICAÇÃO DA API
+// 13. VERIFICAÇÃO DO BANCO DE DADOS
 // ==========================================
 
-app.get("/api/health", (_req, res) => {
-  res.status(200).json({
-    status: "ok",
-    message: "FinanTech AI API funcionando!",
-    timestamp: new Date().toISOString(),
-  });
+const dbHealthLimiter = rateLimit({
+  windowMs: 60 * 1000,
+
+  limit: 10,
+
+  standardHeaders: "draft-7",
+
+  legacyHeaders: false,
+
+  message: {
+    message:
+      "Limite de verificações atingido. Tente novamente mais tarde.",
+  },
 });
 
-// ==========================================
-// 11. VERIFICAÇÃO DO BANCO DE DADOS
-// ==========================================
+app.get(
+  "/api/db-health",
+  dbHealthLimiter,
+  async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
 
-app.get("/api/db-health", async (_req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
+      if (
+        res.destroyed ||
+        res.writableEnded ||
+        res.headersSent
+      ) {
+        return;
+      }
 
-    res.status(200).json({
-      status: "ok",
-      database: "connected",
-      message: "PostgreSQL conectado com sucesso!",
-    });
-  } catch {
-    console.error(
-      "Falha na verificação do banco de dados."
-    );
+      res.status(200).json({
+        status: "ok",
+      });
+    } catch {
+      console.error(
+        "Falha na verificação do banco de dados."
+      );
 
-    res.status(503).json({
-      status: "error",
-      database: "disconnected",
-      message:
-        "Não foi possível consultar o banco de dados.",
-    });
+      if (
+        res.destroyed ||
+        res.writableEnded ||
+        res.headersSent
+      ) {
+        return;
+      }
+
+      res.status(503).json({
+        status: "unavailable",
+      });
+    }
   }
-});
+);
 
 // ==========================================
-// 12. TRATAMENTO DE ROTAS INEXISTENTES
+// 14. TRATAMENTO DE ROTAS INEXISTENTES
 // ==========================================
 
 app.use((_req, res) => {
@@ -258,7 +366,7 @@ app.use((_req, res) => {
 });
 
 // ==========================================
-// 13. TRATAMENTO GLOBAL DE ERROS
+// 15. TRATAMENTO GLOBAL DE ERROS
 // ==========================================
 
 const errorHandler: ErrorRequestHandler = (
@@ -267,46 +375,84 @@ const errorHandler: ErrorRequestHandler = (
   res,
   next
 ) => {
+  if (
+    res.destroyed ||
+    res.writableEnded
+  ) {
+    return;
+  }
+
   if (res.headersSent) {
     next(error);
     return;
   }
 
+  const rawStatus =
+    error?.status ??
+    error?.statusCode ??
+    500;
+
   const status =
-    error.status ?? error.statusCode ?? 500;
+    typeof rawStatus === "number" &&
+    Number.isInteger(rawStatus) &&
+    rawStatus >= 400 &&
+    rawStatus <= 599
+      ? rawStatus
+      : 500;
 
-  if (status === 403) {
-    res.status(403).json({
-      message: "Acesso não autorizado.",
-    });
+  const clientErrors: Record<number, string> = {
+    400: "Requisição inválida.",
 
-    return;
-  }
+    401: "Autenticação necessária.",
 
-  if (status === 413) {
-    res.status(413).json({
-      message:
-        "O tamanho da requisição excede o limite permitido.",
-    });
+    403: "Acesso não autorizado.",
 
-    return;
-  }
+    404: "Rota não encontrada.",
 
-  if (status === 400) {
-    res.status(400).json({
-      message: "Requisição inválida.",
+    405: "Método não permitido.",
+
+    409: "Não foi possível concluir a operação devido a um conflito.",
+
+    413: "O tamanho da requisição excede o limite permitido.",
+
+    415: "Formato de requisição não suportado.",
+
+    422: "Não foi possível processar a requisição.",
+
+    429: "Muitas requisições. Tente novamente mais tarde.",
+  };
+
+  const clientMessage = clientErrors[status];
+
+  if (clientMessage) {
+    res.status(status).json({
+      message: clientMessage,
     });
 
     return;
   }
 
   console.error("Erro interno da API:", {
-    name:
-      error instanceof Error
-        ? error.name
-        : "UnknownError",
     status,
   });
+
+  if (status === 503) {
+    res.status(503).json({
+      message:
+        "Serviço temporariamente indisponível.",
+    });
+
+    return;
+  }
+
+  if (status === 504) {
+    res.status(504).json({
+      message:
+        "O tempo limite da operação foi excedido.",
+    });
+
+    return;
+  }
 
   res.status(500).json({
     message:
@@ -314,6 +460,10 @@ const errorHandler: ErrorRequestHandler = (
   });
 };
 
+// ==========================================
+// 16. REGISTRO DO MIDDLEWARE DE ERROS
+// ==========================================
 
+app.use(errorHandler);
 
 export default app;

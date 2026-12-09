@@ -19,7 +19,88 @@ import { AI_CONSENT_VERSION } from "../config/aiConsent";
 const userIdSchema = z.uuid();
 
 // ==========================================
-// 2. MIDDLEWARE DE CONSENTIMENTO
+// 2. RESULTADO DA VERIFICAÇÃO
+// ==========================================
+
+export type AIConsentStatus =
+  | "authorized"
+  | "invalid_session"
+  | "consent_required";
+
+// ==========================================
+// 3. VERIFICAR ESTADO DA RESPOSTA
+// ==========================================
+
+function isResponseClosed(
+  res: Response
+): boolean {
+  return (
+    res.destroyed ||
+    res.writableEnded ||
+    res.headersSent
+  );
+}
+
+// ==========================================
+// 4. VERIFICAÇÃO REUTILIZÁVEL
+// ==========================================
+
+export async function verifyAIConsent(
+  userId: string
+): Promise<AIConsentStatus> {
+  const parsedUserId =
+    userIdSchema.safeParse(userId);
+
+  if (!parsedUserId.success) {
+    return "invalid_session";
+  }
+
+  const user = await prisma.user.findUnique({
+    where: {
+      id: parsedUserId.data,
+    },
+
+    select: {
+      aiConsent: true,
+      aiConsentAt: true,
+      aiConsentVersion: true,
+    },
+  });
+
+  if (!user) {
+    return "invalid_session";
+  }
+
+  // ========================================
+  // VALIDAR DATA DO CONSENTIMENTO
+  // ========================================
+
+  const consentTimestamp =
+    user.aiConsentAt?.getTime();
+
+  const hasValidConsentDate =
+    consentTimestamp !== undefined &&
+    Number.isFinite(consentTimestamp) &&
+    consentTimestamp > 0 &&
+    consentTimestamp <= Date.now();
+
+  // ========================================
+  // VALIDAR AUTORIZAÇÃO E VERSÃO
+  // ========================================
+
+  const hasValidConsent =
+    user.aiConsent === true &&
+    hasValidConsentDate &&
+    user.aiConsentVersion ===
+      AI_CONSENT_VERSION;
+
+  return hasValidConsent
+    ? "authorized"
+    : "consent_required";
+}
+
+// ==========================================
+// 5. MIDDLEWARE DE CONSENTIMENTO
 // ==========================================
 
 export async function aiConsentMiddleware(
@@ -27,18 +108,23 @@ export async function aiConsentMiddleware(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  // Impede o armazenamento da resposta em cache.
-  res.setHeader("Cache-Control", "no-store");
+  // Não iniciar verificações quando
+  // a resposta já estiver encerrada.
 
-  // ========================================
-  // 3. VALIDAR USUÁRIO AUTENTICADO
-  // ========================================
+  if (isResponseClosed(res)) {
+    return;
+  }
 
-  const parsedUserId = userIdSchema.safeParse(
-    req.userId
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
   );
 
-  if (!parsedUserId.success) {
+  // ========================================
+  // 6. VERIFICAR AUTENTICAÇÃO
+  // ========================================
+
+  if (!req.userId) {
     res.status(401).json({
       message: "Usuário não autenticado.",
     });
@@ -46,74 +132,17 @@ export async function aiConsentMiddleware(
     return;
   }
 
-  const userId = parsedUserId.data;
+  let status: AIConsentStatus;
+
+  // ========================================
+  // 7. CONSULTAR CONSENTIMENTO
+  // ========================================
 
   try {
-    // ======================================
-    // 4. CONSULTAR CONSENTIMENTO
-    // ======================================
-
-    const user = await prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-
-      select: {
-        aiConsent: true,
-        aiConsentAt: true,
-        aiConsentVersion: true,
-      },
-    });
-
-    if (!user) {
-      res.status(401).json({
-        message: "Sessão inválida.",
-      });
-
-      return;
-    }
-
-    // ======================================
-    // 5. VALIDAR DATA DO CONSENTIMENTO
-    // ======================================
-
-    const consentTimestamp =
-      user.aiConsentAt?.getTime();
-
-    const hasValidConsentDate =
-      consentTimestamp !== undefined &&
-      Number.isFinite(consentTimestamp) &&
-      consentTimestamp > 0 &&
-      consentTimestamp <= Date.now();
-
-    // ======================================
-    // 6. VALIDAR AUTORIZAÇÃO E VERSÃO
-    // ======================================
-
-    const hasValidConsent =
-      user.aiConsent === true &&
-      hasValidConsentDate &&
-      user.aiConsentVersion === AI_CONSENT_VERSION;
-
-    if (!hasValidConsent) {
-      res.status(403).json({
-        code: "AI_CONSENT_REQUIRED",
-
-        message:
-          "Você precisa autorizar o processamento " +
-          "dos dados financeiros antes de utilizar " +
-          "o Assistente IA.",
-
-        currentVersion: AI_CONSENT_VERSION,
-      });
-
-      return;
-    }
+    status = await verifyAIConsent(
+      req.userId
+    );
   } catch (error) {
-    // ======================================
-    // 7. TRATAMENTO SEGURO DE ERROS
-    // ======================================
-
     console.error(
       "[Assistente IA] Erro ao verificar consentimento.",
       {
@@ -124,7 +153,14 @@ export async function aiConsentMiddleware(
       }
     );
 
-    res.status(500).json({
+    if (isResponseClosed(res)) {
+      return;
+    }
+
+    res.status(503).json({
+      code:
+        "AI_CONSENT_SERVICE_UNAVAILABLE",
+
       message:
         "Não foi possível verificar sua autorização. " +
         "Tente novamente.",
@@ -133,9 +169,67 @@ export async function aiConsentMiddleware(
     return;
   }
 
+  // Verificar se a conexão foi encerrada
+  // durante a consulta ao banco.
+
+  if (isResponseClosed(res)) {
+    return;
+  }
+
   // ========================================
-  // 8. AUTORIZAR PROCESSAMENTO
+  // 8. TRATAR SESSÃO INVÁLIDA
   // ========================================
+
+  if (status === "invalid_session") {
+    res.status(401).json({
+      message: "Sessão inválida.",
+    });
+
+    return;
+  }
+
+  // ========================================
+  // 9. TRATAR CONSENTIMENTO INVÁLIDO
+  // ========================================
+
+  if (status === "consent_required") {
+    res.status(403).json({
+      code: "AI_CONSENT_REQUIRED",
+
+      message:
+        "Você precisa autorizar o processamento " +
+        "dos dados financeiros antes de utilizar " +
+        "o Assistente IA.",
+
+      currentVersion: AI_CONSENT_VERSION,
+    });
+
+    return;
+  }
+
+  // ========================================
+  // 10. LIBERAR SOMENTE AUTORIZAÇÃO VÁLIDA
+  // ========================================
+
+  if (status !== "authorized") {
+    res.status(503).json({
+      code:
+        "AI_CONSENT_SERVICE_UNAVAILABLE",
+
+      message:
+        "Não foi possível confirmar sua autorização.",
+    });
+
+    return;
+  }
+
+  // ========================================
+  // 11. PROSSEGUIR COM A REQUISIÇÃO
+  // ========================================
+
+  if (isResponseClosed(res)) {
+    return;
+  }
 
   next();
 }

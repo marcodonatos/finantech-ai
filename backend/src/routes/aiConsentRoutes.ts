@@ -1,5 +1,6 @@
 
 import { Router } from "express";
+import type { Response } from "express";
 import { z } from "zod";
 
 import { prisma } from "../lib/prisma";
@@ -17,13 +18,16 @@ const router = Router();
 // 1. AUTENTICAÇÃO E SEGURANÇA HTTP
 // ==========================================
 
-router.use(authMiddleware);
-
 router.use((_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
 
   next();
 });
+
+router.use(authMiddleware);
 
 // ==========================================
 // 2. VALIDAÇÃO DOS DADOS
@@ -48,6 +52,24 @@ const consentSelect = {
   aiConsentAt: true,
   aiConsentVersion: true,
 } as const;
+
+// ==========================================
+// VERIFICAR ESTADO DA RESPOSTA
+// ==========================================
+
+function isResponseClosed(
+  res: Response
+): boolean {
+  return (
+    res.destroyed ||
+    res.writableEnded ||
+    res.headersSent
+  );
+}
+
+// ==========================================
+// FORMATAR CONSENTIMENTO
+// ==========================================
 
 function formatConsent(user: {
   aiConsent: boolean;
@@ -79,6 +101,10 @@ function formatConsent(user: {
   };
 }
 
+// ==========================================
+// IDENTIFICAR REGISTRO INEXISTENTE
+// ==========================================
+
 function isRecordNotFoundError(
   error: unknown
 ): boolean {
@@ -89,6 +115,27 @@ function isRecordNotFoundError(
     error.code === "P2025"
   );
 }
+
+// ==========================================
+// IDENTIFICAR CONFLITO DE TRANSAÇÃO
+// ==========================================
+
+function isTransactionConflict(
+  error: unknown
+): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2034"
+  );
+}
+
+const MAX_TRANSACTION_ATTEMPTS = 3;
+
+// ==========================================
+// REGISTRO SEGURO DE ERROS
+// ==========================================
 
 function logError(
   operation: string,
@@ -110,6 +157,10 @@ function logError(
 // ==========================================
 
 router.get("/", async (req: AuthRequest, res) => {
+  if (isResponseClosed(res)) {
+    return;
+  }
+
   const parsedUserId = userIdSchema.safeParse(
     req.userId
   );
@@ -131,6 +182,10 @@ router.get("/", async (req: AuthRequest, res) => {
       select: consentSelect,
     });
 
+    if (isResponseClosed(res)) {
+      return;
+    }
+
     if (!user) {
       res.status(401).json({
         message: "Sessão inválida.",
@@ -145,6 +200,10 @@ router.get("/", async (req: AuthRequest, res) => {
   } catch (error) {
     logError("consultar autorização", error);
 
+    if (isResponseClosed(res)) {
+      return;
+    }
+
     res.status(500).json({
       message:
         "Não foi possível consultar a autorização.",
@@ -157,6 +216,10 @@ router.get("/", async (req: AuthRequest, res) => {
 // ==========================================
 
 router.post("/", async (req: AuthRequest, res) => {
+  if (isResponseClosed(res)) {
+    return;
+  }
+
   const parsedUserId = userIdSchema.safeParse(
     req.userId
   );
@@ -184,44 +247,160 @@ router.post("/", async (req: AuthRequest, res) => {
     return;
   }
 
-  try {
-    const user = await prisma.user.update({
-      where: {
-        id: parsedUserId.data,
-      },
+  const userId = parsedUserId.data;
 
-      data: {
-        aiConsent: true,
+  for (
+    let attempt = 1;
+    attempt <= MAX_TRANSACTION_ATTEMPTS;
+    attempt++
+  ) {
+    // Não iniciar novas tentativas quando
+    // a conexão já estiver encerrada.
 
-        aiConsentAt: new Date(),
+    if (isResponseClosed(res)) {
+      return;
+    }
 
-        aiConsentVersion: AI_CONSENT_VERSION,
-      },
+    try {
+      const result = await prisma.$transaction(
+        async (tx) => {
+          const currentUser =
+            await tx.user.findUnique({
+              where: {
+                id: userId,
+              },
 
-      select: consentSelect,
-    });
+              select: consentSelect,
+            });
 
-    res.status(200).json({
-      message:
-        "Autorização concedida com sucesso.",
+          if (!currentUser) {
+            return null;
+          }
 
-      ...formatConsent(user),
-    });
-  } catch (error) {
-    if (isRecordNotFoundError(error)) {
-      res.status(401).json({
-        message: "Sessão inválida.",
+          const currentConsent =
+            formatConsent(currentUser);
+
+          // Preservar a data de um consentimento
+          // válido já registrado.
+
+          if (currentConsent.accepted) {
+            return {
+              user: currentUser,
+              updated: false,
+            };
+          }
+
+          const now = new Date();
+
+          const updatedUser =
+            await tx.user.update({
+              where: {
+                id: userId,
+              },
+
+              data: {
+                aiConsent: true,
+
+                aiConsentAt: now,
+
+                aiConsentVersion:
+                  AI_CONSENT_VERSION,
+              },
+
+              select: consentSelect,
+            });
+
+          return {
+            user: updatedUser,
+            updated: true,
+          };
+        },
+        {
+          isolationLevel: "Serializable",
+        }
+      );
+
+      if (isResponseClosed(res)) {
+        return;
+      }
+
+      if (!result) {
+        res.status(401).json({
+          message: "Sessão inválida.",
+        });
+
+        return;
+      }
+
+      const consent = formatConsent(
+        result.user
+      );
+
+      // Confirmar a consistência do registro.
+
+      if (
+        !consent.accepted ||
+        consent.acceptedAt === null ||
+        consent.acceptedVersion !==
+          AI_CONSENT_VERSION
+      ) {
+        res.status(500).json({
+          message:
+            "Não foi possível confirmar o registro da autorização.",
+        });
+
+        return;
+      }
+
+      res.status(200).json({
+        message: result.updated
+          ? "Autorização concedida com sucesso."
+          : "A autorização já está registrada.",
+
+        ...consent,
+      });
+
+      return;
+    } catch (error) {
+      if (isResponseClosed(res)) {
+        return;
+      }
+
+      if (isRecordNotFoundError(error)) {
+        res.status(401).json({
+          message: "Sessão inválida.",
+        });
+
+        return;
+      }
+
+      if (isTransactionConflict(error)) {
+        if (attempt < MAX_TRANSACTION_ATTEMPTS) {
+          continue;
+        }
+
+        res.status(409).json({
+          code: "AI_CONSENT_CONFLICT",
+
+          message:
+            "O registro da autorização foi alterado simultaneamente. Consulte novamente o status e tente outra vez.",
+        });
+
+        return;
+      }
+
+      logError(
+        "conceder autorização",
+        error
+      );
+
+      res.status(500).json({
+        message:
+          "Não foi possível registrar a autorização.",
       });
 
       return;
     }
-
-    logError("conceder autorização", error);
-
-    res.status(500).json({
-      message:
-        "Não foi possível registrar a autorização.",
-    });
   }
 });
 
@@ -230,6 +409,10 @@ router.post("/", async (req: AuthRequest, res) => {
 // ==========================================
 
 router.delete("/", async (req: AuthRequest, res) => {
+  if (isResponseClosed(res)) {
+    return;
+  }
+
   const parsedUserId = userIdSchema.safeParse(
     req.userId
   );
@@ -259,13 +442,49 @@ router.delete("/", async (req: AuthRequest, res) => {
       select: consentSelect,
     });
 
+    // ========================================
+    // VERIFICAR CONEXÃO
+    // ========================================
+
+    if (isResponseClosed(res)) {
+      return;
+    }
+
+    // ========================================
+    // CONFIRMAR REVOGAÇÃO
+    // ========================================
+
+    const consent = formatConsent(user);
+
+    if (
+      user.aiConsent !== false ||
+      consent.accepted !== false ||
+      consent.acceptedAt !== null ||
+      consent.acceptedVersion !== null
+    ) {
+      res.status(500).json({
+        message:
+          "Não foi possível confirmar a revogação da autorização.",
+      });
+
+      return;
+    }
+
+    // ========================================
+    // RETORNAR CONFIRMAÇÃO
+    // ========================================
+
     res.status(200).json({
       message:
         "Autorização revogada com sucesso.",
 
-      ...formatConsent(user),
+      ...consent,
     });
   } catch (error) {
+    if (isResponseClosed(res)) {
+      return;
+    }
+
     if (isRecordNotFoundError(error)) {
       res.status(401).json({
         message: "Sessão inválida.",

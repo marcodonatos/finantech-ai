@@ -21,6 +21,7 @@ export interface AuthRequest extends Request {
 // ==========================================
 // 2. VALIDAÇÃO DO PAYLOAD JWT
 // ==========================================
+const MAX_TOKEN_LIFETIME_SECONDS = 60 * 60;
 
 const tokenPayloadSchema = z.object({
   sub: z.uuid(),
@@ -138,11 +139,12 @@ export async function authMiddleware(
 
     const now = Math.floor(Date.now() / 1000);
 
-    if (
-      iat > now ||
-      exp <= iat ||
-      exp <= now
-    ) {
+      if (
+        iat > now ||
+        exp <= iat ||
+        exp <= now ||
+        exp - iat > MAX_TOKEN_LIFETIME_SECONDS
+      ) {
       res.status(401).json({
         message: "Token inválido ou expirado.",
       });
@@ -174,6 +176,13 @@ export async function authMiddleware(
         id: true,
       },
     });
+
+    if (
+      res.destroyed ||
+      res.writableEnded
+    ) {
+      return;
+    }
 
     // Impede o acesso de contas excluídas,
     // mesmo quando o JWT ainda não expirou.
@@ -207,6 +216,12 @@ export async function authMiddleware(
             : "UnknownError",
       }
     );
+      if (
+        res.destroyed ||
+        res.writableEnded
+      ) {
+        return;
+      }
 
     res.status(503).json({
       code: "AUTH_SERVICE_UNAVAILABLE",
@@ -221,6 +236,13 @@ export async function authMiddleware(
   // ========================================
   // 9. LIBERAÇÃO DA REQUISIÇÃO
   // ========================================
+
+  if (
+    res.destroyed ||
+    res.writableEnded
+  ) {
+    return;
+  }
 
   next();
 }

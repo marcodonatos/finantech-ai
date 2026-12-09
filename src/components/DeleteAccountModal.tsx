@@ -1,4 +1,3 @@
-
 import {
   useEffect,
   useRef,
@@ -19,6 +18,9 @@ import {
 
 import { accountService } from "../services/accountService";
 import { useAuth } from "../hooks/useAuth";
+import { getSessionSnapshot, isCurrentSession } from "../utils/authSession";
+
+const MAX_PASSWORD_BYTES = 72;
 
 // ==========================================
 // 1. PROPRIEDADES
@@ -52,6 +54,9 @@ export default function DeleteAccountModal({
     useState<string | null>(null);
 
   const submittingRef = useRef(false);
+  const lifecycleRef = useRef(0);
+  const mountedRef = useRef(false);
+  const sessionRef = useRef<ReturnType<typeof getSessionSnapshot> | null>(null);
 
   const dialogRef =
     useRef<HTMLDialogElement>(null);
@@ -59,9 +64,12 @@ export default function DeleteAccountModal({
   const cancelButtonRef =
     useRef<HTMLButtonElement>(null);
 
+  const passwordBytes = new TextEncoder().encode(password).byteLength;
+  const passwordTooLong = passwordBytes > MAX_PASSWORD_BYTES;
+
   const canDelete =
     password.length > 0 &&
-    password.length <= 128 &&
+    !passwordTooLong &&
     confirmation === "EXCLUIR" &&
     !submitting;
 
@@ -70,6 +78,9 @@ export default function DeleteAccountModal({
   // ==========================================
 
   useEffect(() => {
+    mountedRef.current = true;
+    lifecycleRef.current++;
+    sessionRef.current = getSessionSnapshot();
     const dialog = dialogRef.current;
 
     const previousFocus =
@@ -87,6 +98,9 @@ export default function DeleteAccountModal({
     cancelButtonRef.current?.focus();
 
     return () => {
+      mountedRef.current = false;
+      lifecycleRef.current++;
+      sessionRef.current = null;
       dialog?.close();
 
       document.body.style.overflow =
@@ -132,39 +146,58 @@ export default function DeleteAccountModal({
       return;
     }
 
-    submittingRef.current = true;
+    const session = sessionRef.current;
+    if (!session?.token || !isCurrentSession(session)) {
+      setPassword("");
+      setConfirmation("");
+      setShowPassword(false);
+      setError("Sua sessão foi alterada. Feche o modal e autentique-se novamente.");
+      return;
+    }
 
+    const lifecycle = lifecycleRef.current;
+    const isMounted = () => mountedRef.current && lifecycleRef.current === lifecycle;
+    const isActive = () => isMounted() && isCurrentSession(session);
+
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
+    setPassword("");
+    setConfirmation("");
+    setShowPassword(false);
 
     try {
-      await accountService.deleteAccount({
+      const result = await accountService.deleteAccount({
         password,
         confirmation: "EXCLUIR",
       });
 
-      // Limpar informações sensíveis.
-      setPassword("");
-      setConfirmation("");
-      setShowPassword(false);
-
-      // Encerrar a sessão somente após
-      // confirmação de sucesso pelo backend.
-      logout();
-
-      onClose();
+      if (result.success !== true) {
+        throw new Error("Não foi possível confirmar a exclusão.");
+      }
     } catch (error) {
-      setPassword("");
-      setShowPassword(false);
-
-      setError(
-        error instanceof Error
+      if (isActive()) {
+        const message = error instanceof Error && error.message.trim()
           ? error.message
-          : "Não foi possível excluir sua conta."
-      );
-    } finally {
+          : "Não foi possível confirmar a exclusão da conta.";
+        setError(`${message} Se houve falha de comunicação, verifique a situação da conta antes de tentar novamente.`);
+      }
+      if (isMounted()) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // Mesmo após desmontagem, encerrar apenas a sessão da conta excluída.
+    if (isCurrentSession(session)) {
+      if (isMounted()) onClose();
+      // Revalidar após o callback antes de encerrar a sessão.
+      if (isCurrentSession(session)) logout();
+    } else if (isMounted()) {
       submittingRef.current = false;
       setSubmitting(false);
+      setError("A sessão foi alterada. Feche este modal.");
     }
   }
 
@@ -235,9 +268,8 @@ export default function DeleteAccountModal({
           id="delete-account-description"
           className="mt-2 text-sm leading-relaxed text-slate-500"
         >
-          Esta ação é permanente e não poderá ser
-          desfeita. Sua conta e os registros associados
-          serão removidos do banco de dados ativo.
+          Não existe uma opção de desfazer esta operação pela plataforma.
+          Sua conta e os registros associados serão removidos do banco de dados ativo.
         </p>
 
         {/* AVISO DE EXCLUSÃO */}
@@ -267,9 +299,8 @@ export default function DeleteAccountModal({
         </div>
 
         <p className="mt-3 text-xs leading-relaxed text-slate-500">
-          Cópias de segurança e dados mantidos por
-          provedores externos podem seguir regras
-          próprias de retenção.
+          Cópias de segurança, registros sujeitos a obrigações legais e dados
+          mantidos por provedores externos podem seguir regras próprias de retenção.
         </p>
 
         <p className="mt-3 text-sm font-medium text-slate-600">
@@ -322,7 +353,8 @@ export default function DeleteAccountModal({
               disabled={submitting}
               autoComplete="current-password"
               placeholder="Digite sua senha"
-              maxLength={128}
+              aria-invalid={passwordTooLong}
+              aria-describedby="delete-account-password-help"
               required
               className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-12 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
             />
@@ -333,6 +365,7 @@ export default function DeleteAccountModal({
               onClick={() =>
                 setShowPassword((previous) => !previous)
               }
+              aria-pressed={showPassword}
               aria-label={
                 showPassword
                   ? "Ocultar senha"
@@ -349,6 +382,16 @@ export default function DeleteAccountModal({
 
           </div>
         </div>
+
+        <p
+          id="delete-account-password-help"
+          className={`mt-2 text-xs ${passwordTooLong ? "text-red-600" : "text-slate-500"}`}
+          role={passwordTooLong ? "alert" : undefined}
+        >
+          {passwordTooLong
+            ? "A senha excede o limite de 72 bytes em UTF-8."
+            : "A senha deve possuir no máximo 72 bytes em UTF-8."}
+        </p>
 
         {/* CONFIRMAÇÃO TEXTUAL */}
 

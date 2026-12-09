@@ -1,7 +1,11 @@
 
-import { API_BASE_URL } from "../config/api";
+import {
+  authenticatedFetch,
+} from "./authenticatedFetch";
 
-const TOKEN_KEY = "finantech-auth-token";
+import {
+  getSessionToken,
+} from "../utils/authSession";
 
 // ==========================================
 // 1. TIPAGENS
@@ -20,13 +24,11 @@ interface TermsAcceptanceBody {
 }
 
 // ==========================================
-// 2. COMUNICAÇÃO COM A API
+// 2. PROTEÇÃO DA SESSÃO
 // ==========================================
 
-async function request(
-  options: RequestInit = {}
-): Promise<TermsStatus> {
-  const token = sessionStorage.getItem(TOKEN_KEY);
+function requireSessionToken(): string {
+  const token = getSessionToken();
 
   if (!token?.trim()) {
     throw new Error(
@@ -34,82 +36,40 @@ async function request(
     );
   }
 
-  const headers = new Headers(options.headers);
+  return token;
+}
 
-  headers.set(
-    "Authorization",
-    `Bearer ${token}`
-  );
-
-  if (options.body) {
-    headers.set(
-      "Content-Type",
-      "application/json"
-    );
-  }
-
-  let response: Response;
-
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/terms`,
-      {
-        ...options,
-        headers,
-        cache: "no-store",
-      }
-    );
-  } catch {
+function ensureCurrentSession(
+  requestToken: string
+): void {
+  if (getSessionToken() !== requestToken) {
     throw new Error(
-      "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
+      "A sessão foi alterada durante a operação."
     );
   }
+}
 
-  const data = await response
-    .json()
-    .catch(() => null);
+// ==========================================
+// 3. VALIDAR RESPOSTA DOS TERMOS
+// ==========================================
 
-  // ==========================================
-  // 3. TRATAMENTO DE ERROS
-  // ==========================================
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error(
-        "Sua sessão expirou. Faça login novamente."
-      );
-    }
-
-    if (response.status === 429) {
-      throw new Error(
-        "Muitas requisições. Aguarde alguns minutos e tente novamente."
-      );
-    }
-
-    if (
-      data?.code === "TERMS_ACCEPTANCE_REQUIRED"
-    ) {
-      throw new Error(
-        "A versão dos Termos de Uso pode ter sido atualizada. Consulte o documento vigente e tente novamente."
-      );
-    }
-
+function validateTermsStatus(
+  value: unknown
+): TermsStatus {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value)
+  ) {
     throw new Error(
-      typeof data?.message === "string"
-        ? data.message
-        : "Não foi possível concluir a operação."
+      "O servidor retornou informações inválidas sobre os Termos de Uso."
     );
   }
 
-  // ==========================================
-  // 4. VALIDAÇÃO DA RESPOSTA
-  // ==========================================
+  const data =
+    value as Record<string, unknown>;
 
   if (
-    !data ||
-    typeof data !== "object" ||
-    Array.isArray(data) ||
-
     typeof data.accepted !== "boolean" ||
 
     typeof data.currentVersion !== "string" ||
@@ -138,7 +98,8 @@ async function request(
     );
   }
 
-  // Verificar consistência de um aceite válido.
+  // Verificar consistência do aceite.
+
   if (
     data.accepted === true &&
     (
@@ -160,7 +121,67 @@ async function request(
 }
 
 // ==========================================
-// 5. CONSULTAR STATUS DO ACEITE
+// 4. COMUNICAÇÃO COM A API
+// ==========================================
+
+async function request(
+  options: RequestInit = {}
+): Promise<TermsStatus> {
+  const requestToken = requireSessionToken();
+
+  const response = await authenticatedFetch(
+    "/terms",
+    options
+  );
+
+  const data: unknown = await response
+    .json()
+    .catch(() => null);
+
+  // Impedir processamento de respostas
+  // pertencentes a uma sessão anterior.
+
+  ensureCurrentSession(requestToken);
+
+  // ========================================
+  // 5. TRATAMENTO DE ERROS
+  // ========================================
+
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error(
+        "Muitas requisições. Aguarde alguns minutos e tente novamente."
+      );
+    }
+
+    const errorData =
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data)
+        ? data as Record<string, unknown>
+        : null;
+
+    if (
+      errorData?.code ===
+      "TERMS_ACCEPTANCE_REQUIRED"
+    ) {
+      throw new Error(
+        "A versão dos Termos de Uso pode ter sido atualizada. Consulte o documento vigente e tente novamente."
+      );
+    }
+
+    throw new Error(
+      typeof errorData?.message === "string"
+        ? errorData.message
+        : "Não foi possível concluir a operação."
+    );
+  }
+
+  return validateTermsStatus(data);
+}
+
+// ==========================================
+// 6. CONSULTAR STATUS DO ACEITE
 // ==========================================
 
 export async function getTermsStatus(): Promise<TermsStatus> {
@@ -170,7 +191,7 @@ export async function getTermsStatus(): Promise<TermsStatus> {
 }
 
 // ==========================================
-// 6. REGISTRAR ACEITE DOS TERMOS
+// 7. REGISTRAR ACEITE DOS TERMOS
 // ==========================================
 
 export async function acceptTerms(
@@ -194,6 +215,9 @@ export async function acceptTerms(
     method: "POST",
     body: JSON.stringify(body),
   });
+
+  // Confirmar que o servidor registrou
+  // exatamente a versão apresentada.
 
   if (
     !status.accepted ||

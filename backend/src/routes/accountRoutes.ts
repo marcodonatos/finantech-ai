@@ -1,5 +1,9 @@
 
-import { Router } from "express";
+import {
+  Router,
+  type Response,
+  type NextFunction,
+} from "express";
 import { z } from "zod";
 
 import { prisma } from "../lib/prisma";
@@ -20,14 +24,27 @@ const router = Router();
 // CONFIGURAÇÕES DE EXCLUSÃO DE CONTA
 // ==========================================
 
+
+const MAX_PASSWORD_BYTES = 72;
+
 const deleteAccountSchema = z.strictObject({
   password: z
     .string()
     .min(1)
-    .max(128),
+    .max(MAX_PASSWORD_BYTES)
+    .refine(
+      (password) =>
+        Buffer.byteLength(password, "utf8") <=
+        MAX_PASSWORD_BYTES,
+      {
+        message:
+          "A senha deve possuir no máximo 72 bytes.",
+      }
+    ),
 
   confirmation: z.literal("EXCLUIR"),
 });
+
 
 const deleteAccountLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -47,6 +64,70 @@ const deleteAccountLimiter = rateLimit({
       "Muitas tentativas de exclusão. Aguarde 15 minutos e tente novamente.",
   },
 });
+
+// ==========================================
+// CONFIGURAÇÕES DE EXPORTAÇÃO DE DADOS
+// ==========================================
+
+const exportAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+
+  limit: 5,
+
+  standardHeaders: "draft-7",
+
+  legacyHeaders: false,
+
+  keyGenerator: (req) => {
+    return (req as AuthRequest).userId!;
+  },
+
+  message: {
+    code: "ACCOUNT_EXPORT_RATE_LIMIT",
+
+    message:
+      "Muitas solicitações de exportação. " +
+      "Aguarde 15 minutos e tente novamente.",
+  },
+});
+
+// ==========================================
+// VALIDAÇÃO DO USUÁRIO AUTENTICADO
+// ==========================================
+
+function validateAccountUser(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  const parsedUserId = z.uuid().safeParse(
+    req.userId
+  );
+
+  if (!parsedUserId.success) {
+    res.status(401).json({
+      message: "Usuário não autenticado.",
+    });
+
+    return;
+  }
+
+  next();
+}
+
+// ==========================================
+// VERIFICAR ESTADO DA RESPOSTA
+// ==========================================
+
+function isResponseClosed(
+  res: Response
+): boolean {
+  return (
+    res.destroyed ||
+    res.writableEnded ||
+    res.headersSent
+  );
+}
 
 
 // ==========================================
@@ -114,6 +195,10 @@ router.get("/", async (req: AuthRequest, res) => {
       },
     });
 
+    if (isResponseClosed(res)) {
+  return;
+}
+
     if (!user) {
       res.status(401).json({
         message: "Sessão inválida.",
@@ -163,6 +248,9 @@ router.get("/", async (req: AuthRequest, res) => {
       },
     });
   } catch (error) {
+    if (isResponseClosed(res)) {
+  return;
+}
     console.error("Falha ao consultar conta:", {
       name:
         error instanceof Error
@@ -182,7 +270,11 @@ router.get("/", async (req: AuthRequest, res) => {
 // 4. EXPORTAÇÃO DOS DADOS DO USUÁRIO
 // ==========================================
 
-router.get("/export", async (req: AuthRequest, res) => {
+router.get(
+  "/export",
+  validateAccountUser,
+  exportAccountLimiter,
+  async (req: AuthRequest, res) => {
   const parsedUserId = z.uuid().safeParse(req.userId);
 
   if (!parsedUserId.success) {
@@ -290,6 +382,9 @@ router.get("/export", async (req: AuthRequest, res) => {
       },
     });
 
+    if (isResponseClosed(res)) {
+      return;
+    }
     if (!user) {
       res.status(401).json({
         message: "Sessão inválida.",
@@ -364,6 +459,11 @@ router.get("/export", async (req: AuthRequest, res) => {
       JSON.stringify(exportData, null, 2)
     );
   } catch (error) {
+    if (isResponseClosed(res)) {
+      return;
+    }
+
+    res.removeHeader("Content-Disposition");
     console.error("Falha na exportação dos dados:", {
       name:
         error instanceof Error
@@ -379,6 +479,7 @@ router.get("/export", async (req: AuthRequest, res) => {
 });
 
 
+
 // ==========================================
 // 5. EXCLUSÃO DEFINITIVA DA CONTA
 // ==========================================
@@ -386,17 +487,7 @@ router.get("/export", async (req: AuthRequest, res) => {
 router.delete(
   "/",
 
-  (req: AuthRequest, res, next) => {
-    if (!z.uuid().safeParse(req.userId).success) {
-      res.status(401).json({
-        message: "Usuário não autenticado.",
-      });
-
-      return;
-    }
-
-    next();
-  },
+  validateAccountUser,
 
   deleteAccountLimiter,
 
@@ -420,6 +511,7 @@ router.delete(
     if (!parsed.success) {
       res.status(400).json({
         code: "INVALID_DELETE_CONFIRMATION",
+
         message:
           "Informe sua senha atual e confirme a exclusão da conta.",
       });
@@ -428,10 +520,18 @@ router.delete(
     }
 
     const userId = parsedUserId.data;
+
     const { password } = parsed.data;
 
     try {
-      // Consultar exclusivamente a conta autenticada.
+      // ====================================
+      // CONSULTAR CONTA AUTENTICADA
+      // ====================================
+
+      if (isResponseClosed(res)) {
+        return;
+      }
+
       const user = await prisma.user.findUnique({
         where: {
           id: userId,
@@ -443,6 +543,10 @@ router.delete(
         },
       });
 
+      if (isResponseClosed(res)) {
+        return;
+      }
+
       if (!user) {
         res.status(401).json({
           message: "Sessão inválida.",
@@ -451,35 +555,57 @@ router.delete(
         return;
       }
 
-      // Confirmar a identidade do usuário.
+      // ====================================
+      // CONFIRMAR SENHA ATUAL
+      // ====================================
+
       const validPassword = await bcrypt.compare(
         password,
         user.password
       );
 
+      if (isResponseClosed(res)) {
+        return;
+      }
+
       if (!validPassword) {
         res.status(403).json({
           code: "INVALID_PASSWORD",
-          message: "A senha informada está incorreta.",
+
+          message:
+            "A senha informada está incorreta.",
         });
 
         return;
       }
 
-      // Excluir somente a conta autenticada.
-      // O hash também é verificado para impedir a
-      // exclusão caso a senha tenha sido alterada
-      // durante o processamento da solicitação.
+      // ====================================
+      // EXCLUIR CONTA AUTENTICADA
+      // ====================================
+
       const result = await prisma.user.deleteMany({
         where: {
           id: userId,
+
           password: user.password,
         },
       });
 
+      // A exclusão pode ter sido concluída
+      // mesmo se a conexão for encerrada.
+
+      if (isResponseClosed(res)) {
+        return;
+      }
+
+      // ====================================
+      // CONFIRMAR EXCLUSÃO
+      // ====================================
+
       if (result.count !== 1) {
         res.status(409).json({
           code: "ACCOUNT_DELETE_CONFLICT",
+
           message:
             "Não foi possível concluir a exclusão. Autentique-se novamente.",
         });
@@ -489,15 +615,24 @@ router.delete(
 
       res.status(200).json({
         success: true,
-        message: "Conta excluída com sucesso.",
+
+        message:
+          "Conta excluída com sucesso.",
       });
     } catch (error) {
-      console.error("Falha na exclusão da conta:", {
-        name:
-          error instanceof Error
-            ? error.name
-            : "UnknownError",
-      });
+      console.error(
+        "Falha na exclusão da conta:",
+        {
+          name:
+            error instanceof Error
+              ? error.name
+              : "UnknownError",
+        }
+      );
+
+      if (isResponseClosed(res)) {
+        return;
+      }
 
       res.status(500).json({
         message:
@@ -507,6 +642,4 @@ router.delete(
   }
 );
 
-
 export default router;
-

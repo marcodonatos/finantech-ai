@@ -1,13 +1,13 @@
 
 import type { Transaction } from "../types";
 
-import { API_BASE_URL } from "../config/api";
+import {
+  authenticatedFetch,
+} from "./authenticatedFetch";
 
 // ==========================================
 // 1. CONFIGURAÇÕES E TIPAGENS
 // ==========================================
-
-const TOKEN_KEY = "finantech-auth-token";
 
 type TransactionInput = Omit<Transaction, "id">;
 
@@ -21,31 +21,48 @@ interface ApiTransaction {
 }
 
 // ==========================================
-// 2. AUTENTICAÇÃO
-// ==========================================
-
-function getToken(): string {
-  const token = sessionStorage.getItem(TOKEN_KEY);
-
-  if (!token) {
-    throw new Error(
-      "Sua sessão expirou. Faça login novamente."
-    );
-  }
-
-  return token;
-}
-
-// ==========================================
-// 3. NORMALIZAÇÃO DAS MOVIMENTAÇÕES
+// 2. NORMALIZAÇÃO DAS MOVIMENTAÇÕES
 // ==========================================
 
 function normalizeTransaction(
   transaction: ApiTransaction
 ): Transaction {
+  if (
+    !transaction ||
+    typeof transaction !== "object" ||
+    typeof transaction.id !== "string" ||
+    !transaction.id.trim() ||
+    typeof transaction.description !== "string" ||
+    typeof transaction.category !== "string" ||
+    typeof transaction.date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}/.test(
+      transaction.date
+    ) ||
+    (
+      transaction.type !== "income" &&
+      transaction.type !== "expense"
+    )
+  ) {
+    throw new Error(
+      "O servidor retornou uma movimentação inválida."
+    );
+  }
+
+  if (
+    typeof transaction.amount !== "number" &&
+    typeof transaction.amount !== "string"
+  ) {
+    throw new Error(
+      "O servidor retornou um valor financeiro inválido."
+    );
+  }
+
   const amount = Number(transaction.amount);
 
-  if (!Number.isFinite(amount)) {
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0
+  ) {
     throw new Error(
       "O servidor retornou um valor financeiro inválido."
     );
@@ -62,51 +79,21 @@ function normalizeTransaction(
 }
 
 // ==========================================
-// 4. COMUNICAÇÃO COM A API
+// 3. COMUNICAÇÃO COM A API
 // ==========================================
 
 async function request<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getToken();
-
-  const headers = new Headers(options.headers);
-
-  headers.set(
-    "Authorization",
-    `Bearer ${token}`
+  const response = await authenticatedFetch(
+    `/transactions${endpoint}`,
+    options
   );
 
-  if (options.body) {
-    headers.set(
-      "Content-Type",
-      "application/json"
-    );
-  }
-
-  let response: Response;
-
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/transactions${endpoint}`,
-      {
-        ...options,
-        headers,
-        cache: "no-store",
-      }
-    );
-  } catch {
-    throw new Error(
-      "Não foi possível conectar ao servidor. Tente novamente."
-    );
-  }
-
-  if (response.status === 401) {
-    throw new Error(
-      "Sua sessão expirou. Faça login novamente."
-    );
-  }
+  // ========================================
+  // 4. TRATAR ERROS DA API
+  // ========================================
 
   if (!response.ok) {
     const result: unknown = await response
@@ -124,13 +111,20 @@ async function request<T>(
     throw new Error(message);
   }
 
-  if (response.status === 204) {
+  // ========================================
+  // 5. TRATAR RESPOSTAS SEM CONTEÚDO
+  // ========================================
+
+  if (
+    response.status === 204 ||
+    options.method === "DELETE"
+  ) {
     return undefined as T;
   }
 
-  if (options.method === "DELETE") {
-    return undefined as T;
-  }
+  // ========================================
+  // 6. PROCESSAR RESPOSTA
+  // ========================================
 
   try {
     return (await response.json()) as T;
@@ -142,46 +136,62 @@ async function request<T>(
 }
 
 // ==========================================
-// 5. SERVIÇO DE MOVIMENTAÇÕES
+// 7. SERVIÇO DE MOVIMENTAÇÕES
 // ==========================================
 
 export const transactionService = {
+  // Listar movimentações
+
   async list(): Promise<Transaction[]> {
     const result =
       await request<ApiTransaction[]>("");
 
+    if (!Array.isArray(result)) {
+      throw new Error(
+        "O servidor retornou uma lista de movimentações inválida."
+      );
+    }
+
     return result.map(normalizeTransaction);
   },
+
+  // Criar movimentação
 
   async create(
     data: TransactionInput
   ): Promise<Transaction> {
-    const result = await request<ApiTransaction>(
-      "",
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      }
-    );
+    const result =
+      await request<ApiTransaction>(
+        "",
+        {
+          method: "POST",
+          body: JSON.stringify(data),
+        }
+      );
 
     return normalizeTransaction(result);
   },
+
+  // Atualizar movimentação
 
   async update(
     transaction: Transaction
   ): Promise<Transaction> {
     const { id, ...data } = transaction;
 
-    const result = await request<ApiTransaction>(
-      `/${encodeURIComponent(id)}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(data),
-      }
-    );
+    const result =
+      await request<ApiTransaction>(
+        `/${encodeURIComponent(id)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(data),
+        }
+      );
 
     return normalizeTransaction(result);
   },
+
+  // Excluir movimentação
 
   async remove(id: string): Promise<void> {
     await request<void>(

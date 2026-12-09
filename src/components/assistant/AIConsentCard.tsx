@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -41,7 +41,55 @@ export default function AIConsentCard({
   error,
   onAccept,
 }: AIConsentCardProps) {
-  const [accepted, setAccepted] = useState(false);
+  const [acceptedVersion, setAcceptedVersion] =
+    useState<string | null>(null);
+
+  const [submitting, setSubmitting] =
+    useState(false);
+
+  const [localError, setLocalError] =
+    useState<string | null>(null);
+
+  const submittingRef = useRef(false);
+
+  const accepted =
+    version.trim().length > 0 &&
+    acceptedVersion === version;
+
+  const busy = loading || submitting;
+
+  const displayError = error || localError;
+
+  // ==========================================
+  // REGISTRAR AUTORIZAÇÃO
+  // ==========================================
+
+  async function handleAccept(): Promise<void> {
+    if (
+      !accepted ||
+      busy ||
+      submittingRef.current
+    ) {
+      return;
+    }
+
+    submittingRef.current = true;
+
+    setSubmitting(true);
+    setLocalError(null);
+
+    try {
+      await onAccept();
+    } catch {
+      setLocalError(
+        "Não foi possível concluir o registro da autorização. Tente novamente."
+      );
+    } finally {
+      submittingRef.current = false;
+
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-2xl rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
@@ -78,11 +126,12 @@ export default function AIConsentCard({
         </div>
 
         <p className="text-sm leading-relaxed text-slate-600">
-          As informações são utilizadas pelo FinanTech AI
-          para gerar análises financeiras personalizadas,
-          identificar oportunidades de economia, auxiliar
-          no planejamento financeiro e responder às suas
-          perguntas.
+          As informações poderão ser processadas pelo
+          FinanTech AI e pelo Google Gemini para gerar
+          explicações educativas sobre o contexto financeiro
+          apresentado, identificar possibilidades de economia,
+          auxiliar na organização financeira e responder
+          às perguntas enviadas.
         </p>
       </section>
 
@@ -123,6 +172,13 @@ export default function AIConsentCard({
             O FinanTech AI não inclui intencionalmente
             senhas, tokens de autenticação ou e-mails de
             cadastro no contexto enviado ao assistente.
+          </p>
+
+          <p className="text-sm leading-relaxed text-blue-800">
+            A plataforma busca limitar as informações enviadas
+            ao contexto necessário para responder às solicitações.
+            A redução dos dados compartilhados não garante
+            sua anonimização.
           </p>
 
           <p className="text-sm leading-relaxed text-blue-800">
@@ -170,6 +226,52 @@ export default function AIConsentCard({
         </div>
       </section>
 
+      {/* Restrições de utilização */}
+      <section className="mb-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <AlertCircle
+          size={20}
+          className="mt-0.5 shrink-0 text-amber-600"
+        />
+
+        <div className="min-w-0 space-y-2">
+          <h3 className="text-sm font-semibold text-amber-900">
+            Restrições de utilização
+          </h3>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            A integração atual está destinada a testes
+            com informações fictícias.
+          </p>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            Não utilize dados pessoais, financeiros reais
+            ou informações confidenciais durante os testes.
+          </p>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            A modalidade gratuita do Google Gemini possui
+            restrições relacionadas ao processamento
+            de informações pessoais e confidenciais.
+          </p>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            A disponibilização para usuários reais depende
+            da conclusão das adequações legais,
+            contratuais e técnicas necessárias.
+          </p>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            O assistente é destinado exclusivamente
+            a pessoas com 18 anos ou mais.
+          </p>
+
+          <p className="text-sm leading-relaxed text-amber-800">
+            A autorização concedida nesta página não
+            elimina as restrições aplicáveis ao serviço.
+          </p>
+        </div>
+      </section>
+
       {/* Limitações da inteligência artificial */}
       <section className="mb-5 flex items-start gap-3 rounded-xl bg-amber-50 p-4">
         <Info
@@ -205,23 +307,43 @@ export default function AIConsentCard({
 
         <div className="space-y-2 text-sm leading-relaxed text-slate-600">
           <p>
-            A autorização é opcional. Você poderá
-            continuar utilizando as demais
-            funcionalidades do FinanTech AI sem
-            autorizar o Assistente IA.
+            A autorização é opcional e independente
+            do aceite dos Termos de Uso.
+          </p>
+
+          <p>
+            Você poderá continuar utilizando as demais
+            funcionalidades disponíveis do FinanTech AI
+            sem autorizar o Assistente IA.
           </p>
 
           <p>
             Você poderá revogar sua autorização
-            a qualquer momento na página do assistente.
+            na página do assistente ou na página
+            Configurações.
           </p>
 
           <p>
-            A revogação impede novas solicitações
-            autorizadas ao assistente e limpa a conversa
-            exibida na interface. Ela não implica a
-            exclusão automática de informações
-            anteriormente processadas pelo Google.
+            Após a confirmação da revogação pelo servidor,
+            novas solicitações dependerão de uma nova
+            autorização válida.
+          </p>
+
+          <p>
+            A revogação não garante o cancelamento
+            de solicitações que já estejam em processamento.
+          </p>
+
+          <p>
+            A revogação também não implica a exclusão
+            automática de informações anteriormente
+            processadas pelo Google.
+          </p>
+
+          <p>
+            Consulte a Política de Privacidade para
+            conhecer as condições de tratamento
+            das informações e os seus direitos.
           </p>
         </div>
       </section>
@@ -231,23 +353,32 @@ export default function AIConsentCard({
         <input
           type="checkbox"
           checked={accepted}
-          disabled={loading}
-          onChange={(event) =>
-            setAccepted(event.target.checked)
-          }
+          disabled={busy || !version.trim()}
+          onChange={(event) => {
+            setAcceptedVersion(
+              event.target.checked
+                ? version
+                : null
+            );
+
+            setLocalError(null);
+          }}
           className="mt-1 h-4 w-4 shrink-0 accent-blue-600"
         />
 
         <span className="text-sm leading-relaxed text-slate-700">
           Declaro que li e compreendi as informações
-          apresentadas e autorizo o processamento dos
-          dados descritos pelo Google Gemini para as
-          finalidades do Assistente IA do FinanTech AI.
+          apresentadas e autorizo, de forma livre e
+          específica, o processamento dos dados descritos
+          pelo FinanTech AI e pelo Google Gemini para
+          as finalidades informadas, observadas as
+          restrições de utilização do serviço.
         </span>
       </label>
 
+
       {/* Mensagem de erro */}
-      {error && (
+      {displayError && (
         <div
           role="alert"
           className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700"
@@ -258,7 +389,7 @@ export default function AIConsentCard({
           />
 
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {error}
+            {displayError}
           </span>
         </div>
       )}
@@ -266,27 +397,28 @@ export default function AIConsentCard({
       {/* Botão de autorização */}
       <button
         type="button"
-        disabled={!accepted || loading}
+        disabled={!accepted || busy}
+        aria-busy={busy}
         onClick={() => {
-          if (!accepted || loading) return;
-
-          void onAccept();
+          void handleAccept();
         }}
         className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {loading ? (
+        {busy ? (
           <>
             <Loader2
               size={18}
               className="animate-spin"
+              aria-hidden="true"
             />
 
             Registrando autorização...
           </>
         ) : (
-          "Autorizar e acessar o assistente"
+          "Registrar autorização"
         )}
       </button>
+
 
       {/* Versionamento */}
       <p className="mt-4 text-center text-xs text-slate-500">

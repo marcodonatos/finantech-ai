@@ -25,10 +25,27 @@ export async function termsMiddleware(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+
+  // ==========================================
+  // 1. VALIDAR ESTADO DA RESPOSTA
+  // ==========================================
+
+  function shouldStop(): boolean {
+    return (
+      res.destroyed ||
+      res.writableEnded ||
+      res.headersSent
+    );
+  }
+
+  if (shouldStop()) {
+    return;
+  }
+
   res.setHeader("Cache-Control", "no-store");
 
   // ==========================================
-  // 1. VALIDAR USUÁRIO AUTENTICADO
+  // 2. VALIDAR USUÁRIO AUTENTICADO
   // ==========================================
 
   const parsedUserId = userIdSchema.safeParse(
@@ -44,9 +61,9 @@ export async function termsMiddleware(
   }
 
   try {
-    // ==========================================
-    // 2. CONSULTAR ACEITE NO BANCO DE DADOS
-    // ==========================================
+    // ========================================
+    // 3. CONSULTAR ACEITE NO BANCO DE DADOS
+    // ========================================
 
     const user = await prisma.user.findUnique({
       where: {
@@ -60,6 +77,13 @@ export async function termsMiddleware(
       },
     });
 
+    // Impede a continuação da requisição
+    // caso a conexão tenha sido encerrada.
+
+    if (shouldStop()) {
+      return;
+    }
+
     if (!user) {
       res.status(401).json({
         message: "Sessão inválida.",
@@ -68,9 +92,9 @@ export async function termsMiddleware(
       return;
     }
 
-    // ==========================================
-    // 3. VALIDAR DATA DO ACEITE
-    // ==========================================
+    // ========================================
+    // 4. VALIDAR DATA DO ACEITE
+    // ========================================
 
     const acceptedAt =
       user.termsAcceptedAt?.getTime();
@@ -81,9 +105,9 @@ export async function termsMiddleware(
       acceptedAt > 0 &&
       acceptedAt <= Date.now();
 
-    // ==========================================
-    // 4. VALIDAR VERSÃO DOS TERMOS
-    // ==========================================
+    // ========================================
+    // 5. VALIDAR VERSÃO DOS TERMOS
+    // ========================================
 
     const hasValidAcceptance =
       user.termsAccepted === true &&
@@ -102,6 +126,7 @@ export async function termsMiddleware(
 
       return;
     }
+
   } catch (error) {
     console.error(
       "Falha na validação dos Termos de Uso:",
@@ -113,6 +138,10 @@ export async function termsMiddleware(
       }
     );
 
+    if (shouldStop()) {
+      return;
+    }
+
     res.status(500).json({
       message:
         "Não foi possível verificar o aceite dos Termos de Uso.",
@@ -122,7 +151,15 @@ export async function termsMiddleware(
   }
 
   // ==========================================
-  // 5. LIBERAR ACESSO AO RECURSO
+  // 6. VERIFICAÇÃO FINAL DA RESPOSTA
+  // ==========================================
+
+  if (shouldStop()) {
+    return;
+  }
+
+  // ==========================================
+  // 7. LIBERAR ACESSO AO RECURSO
   // ==========================================
 
   next();

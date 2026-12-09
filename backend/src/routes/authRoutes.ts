@@ -23,9 +23,14 @@ const dummyPasswordHash = bcrypt.hashSync(
   BCRYPT_ROUNDS
 );
 
+
 // ==========================================
 // 1. VALIDAÇÃO DOS DADOS
 // ==========================================
+
+const MAX_PASSWORD_BYTES = 72;
+
+const MIN_PASSWORD_LENGTH = 8;
 
 const emailSchema = z
   .string()
@@ -34,35 +39,66 @@ const emailSchema = z
   .pipe(z.email())
   .transform((email) => email.toLowerCase());
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2).max(100),
+// ==========================================
+// VALIDAÇÃO COMPARTILHADA DE SENHAS
+// ==========================================
 
-  email: emailSchema,
+const passwordSchema = z
+  .string()
+  .min(1)
+  .max(MAX_PASSWORD_BYTES)
+  .refine(
+    (password) =>
+      Buffer.byteLength(password, "utf8") <=
+      MAX_PASSWORD_BYTES,
+    {
+      message:
+        "A senha deve possuir no máximo 72 bytes.",
+    }
+  );
 
-  password: z
-    .string()
-    .min(8)
-    .max(72)
-    .refine(
+// ==========================================
+// SCHEMA DE CADASTRO
+// ==========================================
+
+const registerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100),
+
+    email: emailSchema,
+
+    password: passwordSchema.refine(
       (password) =>
-        Buffer.byteLength(password, "utf8") <= 72,
+        password.length >= MIN_PASSWORD_LENGTH,
       {
         message:
-          "A senha deve possuir no máximo 72 bytes.",
+          "A senha deve possuir no mínimo 8 caracteres.",
       }
     ),
 
-  // Aceite obrigatório dos Termos de Uso
-  termsAccepted: z.literal(true),
+    termsAccepted: z.literal(true),
 
-  termsAcceptedVersion: z.literal(TERMS_VERSION),
-});
+    termsAcceptedVersion: z.literal(
+      TERMS_VERSION
+    ),
+  })
+  .strict();
 
-const loginSchema = z.object({
-  email: emailSchema,
+// ==========================================
+// SCHEMA DE LOGIN
+// ==========================================
 
-  password: z.string().min(1).max(128),
-});
+const loginSchema = z
+  .object({
+    email: emailSchema,
+
+    password: passwordSchema,
+  })
+  .strict();
 
 // ==========================================
 // 2. CONFIGURAÇÃO DO JWT

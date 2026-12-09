@@ -1,27 +1,147 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { GoogleGenAI } from "@google/genai";
+import {
+  geminiAssistantProvider,
+  type AssistantProvider,
+} from "../services/assistantProvider";
 
 import { prisma } from "../lib/prisma";
 import {
   authMiddleware,
   type AuthRequest,
 } from "../middlewares/authMiddleware";
-import { getAdditionalFinancialContext } from "../services/financialContextService";
+import {
+  getAdditionalFinancialContext,
+  FinancialContextLimitError,
+} from "../services/financialContextService";
 import {
   assistantMinuteLimiter,
   assistantDailyLimiter,
   assistantGlobalMinuteLimiter,
   assistantGlobalDailyLimiter,
 } from "../middlewares/assistantRateLimit";
-import { aiConsentMiddleware } from "../middlewares/aiConsentMiddleware";
-
+import {
+  aiConsentMiddleware,
+  verifyAIConsent,
+} from "../middlewares/aiConsentMiddleware";
+import { AI_CONSENT_VERSION } from "../config/aiConsent";
 import { ASSISTANT_CONFIG } from "../config/assistantConfig";
 import { assistantConcurrency, releaseAssistantRequest } from "../middlewares/assistantConcurrency";
 import { termsMiddleware } from "../middlewares/termsMiddleware";
 
-const router = Router();
+// ==========================================
+// CONFIGURAÇÃO EXCLUSIVA DOS TESTES
+// ==========================================
+
+export interface AssistantRouterTestOptions {
+  readonly beforeConsentRecheck?: (
+    signal: AbortSignal
+  ) => void | Promise<void>;
+}
+
+// ==========================================
+// SINCRONIZAÇÃO COM CANCELAMENTO
+// ==========================================
+
+async function waitForTestHook(
+  hook: (
+    signal: AbortSignal
+  ) => void | Promise<void>,
+  signal: AbortSignal
+): Promise<void> {
+  signal.throwIfAborted();
+
+  let onAbort!: () => void;
+
+  const cancellation = new Promise<never>(
+    (_resolve, reject) => {
+      onAbort = () => {
+        reject(
+          signal.reason ??
+            new DOMException(
+              "Operacao cancelada.",
+              "AbortError"
+            )
+        );
+      };
+
+      signal.addEventListener(
+        "abort",
+        onAbort,
+        { once: true }
+      );
+
+      if (signal.aborted) {
+        onAbort();
+      }
+    }
+  );
+
+  try {
+    await Promise.race([
+      cancellation,
+
+      Promise.resolve().then(() => {
+        signal.throwIfAborted();
+
+        return hook(signal);
+      }),
+    ]);
+
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener(
+      "abort",
+      onAbort
+    );
+  }
+}
+
+// ==========================================
+// CRIAÇÃO DO ROUTER DO ASSISTENTE
+// ==========================================
+
+export function createAssistantRouter(
+  provider: AssistantProvider =
+    geminiAssistantProvider,
+
+  testOptions?: AssistantRouterTestOptions
+) {
+  if (
+    provider !== geminiAssistantProvider &&
+    process.env.NODE_ENV !== "test"
+  ) {
+    throw new Error(
+      "Provedores alternativos são permitidos " +
+      "somente no ambiente de testes."
+    );
+  }
+
+  if (
+    testOptions !== undefined &&
+    process.env.NODE_ENV !== "test"
+  ) {
+    throw new Error(
+      "Configuracoes de sincronizacao sao " +
+      "permitidas somente no ambiente de testes."
+    );
+  }
+
+  const beforeConsentRecheck =
+    testOptions?.beforeConsentRecheck;
+
+  if (
+    beforeConsentRecheck !== undefined &&
+    provider === geminiAssistantProvider
+  ) {
+    throw new Error(
+      "A sincronizacao exige um provedor " +
+      "simulado de testes."
+    );
+  }
+
+  const router = Router();
 
 // ==========================================
 // AUTENTICAÇÃO E TERMOS DE USO
@@ -112,7 +232,16 @@ function calculateSummary(
     new Map<string, number>();
 
   for (const item of transactions) {
-    const amount = Number(item.amount);
+  if (
+    item.type !== "income" &&
+    item.type !== "expense"
+  ) {
+    throw new Error(
+      "Tipo de movimentação financeira inválido."
+    );
+  }
+
+  const amount = Number(item.amount);
 
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error("Valor financeiro inválido.");
@@ -136,6 +265,13 @@ function calculateSummary(
         (expensesByCategory.get(item.category) ?? 0) +
           cents
       );
+
+      if (
+        expensesByCategory.size >
+        ASSISTANT_CONFIG.maxContextExpenseCategories
+      ) {
+        throw new FinancialContextLimitError();
+      }
     }
 
     if (
@@ -166,6 +302,22 @@ function calculateSummary(
 
 router.post(
   "/chat",
+
+  // Controle de disponibilidade do assistente
+  (_req, res, next) => {
+    if (process.env.ASSISTANT_ENABLED !== "true") {
+      res.status(503).json({
+        code: "ASSISTANT_DISABLED",
+        message:
+          "O assistente financeiro está temporariamente indisponível.",
+      });
+
+      return;
+    }
+
+    next();
+  },
+
   aiConsentMiddleware,
   assistantMinuteLimiter,
   assistantDailyLimiter,
@@ -173,12 +325,58 @@ router.post(
   assistantGlobalDailyLimiter,
   assistantConcurrency,
   async (req: AuthRequest, res) => {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const controller = new AbortController();
-  let timedOut = false;
-  const onClose = () => controller.abort();
-  res.once("close", onClose);
+  // ==========================================
+// CONTROLE DE TEMPO E CANCELAMENTO
+// ==========================================
+
+let timeout: ReturnType<typeof setTimeout> | undefined;
+
+const controller = new AbortController();
+
+let timedOut = false;
+
+const onClose = () => {
+  controller.abort();
+};
+
+res.once("close", onClose);
+
+const shouldStop = (): boolean => {
+  if (
+    res.destroyed ||
+    res.writableEnded ||
+    res.headersSent
+  ) {
+    return true;
+  }
+
+  if (timedOut) {
+    res.status(504).json({
+      code: "AI_REQUEST_TIMEOUT",
+
+      message:
+        "O assistente demorou para responder. " +
+        "Tente novamente.",
+    });
+
+    return true;
+  }
+
+  return controller.signal.aborted;
+};
   try {
+    timeout = setTimeout(() => {
+      timedOut = true;
+
+      controller.abort();
+
+      shouldStop();
+    }, ASSISTANT_CONFIG.timeoutMs);
+
+    if (shouldStop()) {
+      return;
+    }
+
   const parsed = messageSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -196,15 +394,36 @@ router.post(
     return;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+        const conversationHistory = parsed.data.history.map(
+        (message) => ({
+          role: message.role,
+          content: message.content,
+        })
+      );
 
-  if (!apiKey) {
-    res.status(503).json({
-      message:
-        "A API do Gemini não está configurada.",
-    });
-    return;
-  }
+      if (
+        Buffer.byteLength(
+          JSON.stringify(conversationHistory),
+          "utf8"
+        ) > ASSISTANT_CONFIG.maxHistoryBytes
+      ) {
+        res.status(413).json({
+          message:
+            "O histórico da conversa excedeu o limite permitido. " +
+            "Inicie uma nova conversa para continuar.",
+        });
+
+        return;
+      }
+
+    if (!provider.isConfigured()) {
+      res.status(503).json({
+        message:
+          "A API do Gemini não está configurada.",
+      });
+
+      return;
+    }
 
     // Utiliza o calendário do Brasil
     const dateParts = new Intl.DateTimeFormat("en-US", {
@@ -221,7 +440,7 @@ router.post(
     }
 
     const currentMonth = `${year}-${month}`;
-    console.log("[Assistente IA] Período:", currentMonth);
+
 
     const previousMonth = getPreviousMonth(
       currentMonth
@@ -240,24 +459,40 @@ router.post(
       )
     );
 
-    const transactions =
-      await prisma.transaction.findMany({
-        where: {
-          userId: req.userId,
 
-          date: {
-            gte: startDate,
-            lt: endDate,
-          },
-        },
+const transactions =
+  await prisma.transaction.findMany({
+    where: {
+      userId: req.userId,
 
-        select: {
-          type: true,
-          category: true,
-          amount: true,
-          date: true,
-        },
-      });
+      date: {
+        gte: startDate,
+        lt: endDate,
+      },
+    },
+
+    take:
+      ASSISTANT_CONFIG.maxContextTransactions + 1,
+
+    select: {
+      type: true,
+      category: true,
+      amount: true,
+      date: true,
+    },
+  });
+
+if (shouldStop()) {
+  return;
+}
+
+if (
+  transactions.length >
+  ASSISTANT_CONFIG.maxContextTransactions
+) {
+  throw new FinancialContextLimitError();
+}
+
 
     // Separa as movimentações por mês
     const currentMonthTransactions =
@@ -295,15 +530,14 @@ router.post(
           )
         : null;
 
-    console.log("[Assistente IA] Consultando contexto adicional...");
-
     const additionalContext =
       await getAdditionalFinancialContext(
         req.userId,
         currentMonth
       );
-
-    console.log("[Assistente IA] Contexto adicional carregado.");
+      if (shouldStop()) {
+  return;
+}
 
     const financialContext = {
       ...additionalContext,
@@ -357,11 +591,6 @@ router.post(
         "A ausência de movimentações não comprova " +
         "ausência de gastos.",
     };
-
-    // Inicializa o Google Gemini
-    const ai = new GoogleGenAI({
-      apiKey,
-    });
 
     const systemInstruction = `
 Você é o Assistente Financeiro do FinanTech AI.
@@ -497,29 +726,6 @@ de compra ou venda de ativos específicos.
 
 `;
 
-    
-      const conversationHistory = parsed.data.history.map(
-        (message) => ({
-          role: message.role,
-          content: message.content,
-        })
-      );
-
-      if (
-        Buffer.byteLength(
-          JSON.stringify(conversationHistory),
-          "utf8"
-        ) > ASSISTANT_CONFIG.maxHistoryBytes
-      ) {
-        res.status(413).json({
-          message:
-            "O histórico da conversa excedeu o limite permitido. " +
-            "Inicie uma nova conversa para continuar.",
-        });
-
-        return;
-      }
-
       const prompt = JSON.stringify({
         financialContext,
 
@@ -540,55 +746,204 @@ de compra ou venda de ativos específicos.
 
         return;
       }
-    
-// ==========================================
-// GERAR RESPOSTA COM O GEMINI
-// ==========================================
 
-      if (res.destroyed || controller.signal.aborted) {
+      // ==========================================
+      // GERAR RESPOSTA COM O GEMINI
+      // ==========================================
+            if (shouldStop()) {
+            return;
+      }
+
+      // ========================================
+      // SINCRONIZAÇÃO EXCLUSIVA DOS TESTES
+      // ========================================
+
+      if (beforeConsentRecheck) {
+        if (process.env.NODE_ENV !== "test") {
+          throw new Error(
+            "Sincronizacao de testes nao autorizada."
+          );
+        }
+
+        await waitForTestHook(
+          beforeConsentRecheck,
+          controller.signal
+        );
+
+        if (shouldStop()) {
+          return;
+        }
+      }
+
+      // Revalida o consentimento antes do envio ao Gemini.
+      let consentStatus: Awaited<
+        ReturnType<typeof verifyAIConsent>
+      >;
+
+      try {
+        consentStatus = await verifyAIConsent(req.userId);
+      } catch (error) {
+        if (shouldStop()) {
+          return;
+        }
+        console.error(
+          "[Assistente IA] Falha ao revalidar consentimento.",
+          {
+            name:
+              error instanceof Error
+                ? error.name
+                : "UnknownError",
+          }
+        );
+
+        if (!res.destroyed) {
+          res.status(503).json({
+            code: "AI_CONSENT_SERVICE_UNAVAILABLE",
+            message:
+              "Não foi possível verificar sua autorização.",
+          });
+        }
+
         return;
       }
 
-      timeout = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, ASSISTANT_CONFIG.timeoutMs);
-
-      const response = await ai.models.generateContent({
-        model:
-          process.env.GEMINI_MODEL ||
-          "gemini-3.5-flash-lite",
-
-        contents: prompt,
-
-        config: {
-          systemInstruction,
-
-          maxOutputTokens:
-            ASSISTANT_CONFIG.maxOutputTokens,
-
-          abortSignal: controller.signal,
-
-          temperature:
-            ASSISTANT_CONFIG.temperature,
-        },
-      });
-
-      if (res.destroyed) {
+      if (shouldStop()) {
         return;
       }
 
-      if (timedOut) {
-        res.status(504).json({
-          message:
-            "O assistente demorou para responder. Tente novamente.",
+      if (consentStatus === "invalid_session") {
+        res.status(401).json({
+          message: "Sessão inválida.",
         });
 
         return;
       }
 
-    const reply = response.text?.trim();
+      if (consentStatus === "consent_required") {
+        res.status(403).json({
+          code: "AI_CONSENT_REQUIRED",
 
+          message:
+            "Sua autorização para utilizar o Assistente IA " +
+            "não está mais válida.",
+
+          currentVersion: AI_CONSENT_VERSION,
+        });
+
+        return;
+      }
+      if (consentStatus !== "authorized") {
+  res.status(503).json({
+    code: "AI_CONSENT_SERVICE_UNAVAILABLE",
+
+    message:
+      "Não foi possível confirmar sua autorização.",
+  });
+
+  return;
+      }
+
+      if (shouldStop()) {
+        return;
+      }
+
+      
+      const reply = await provider.generate({
+        prompt,
+
+        systemInstruction,
+
+        signal: controller.signal,
+      });
+
+      if (shouldStop()) {
+        return;
+      }
+
+      // ========================================
+      // REVALIDAR CONSENTIMENTO APÓS O PROVEDOR
+      // ========================================
+
+      let finalConsentStatus: Awaited<
+        ReturnType<typeof verifyAIConsent>
+      >;
+
+      try {
+        finalConsentStatus =
+          await verifyAIConsent(req.userId);
+
+      } catch (error) {
+        if (shouldStop()) {
+          return;
+        }
+
+        console.error(
+          "[Assistente IA] Falha na verificação final do consentimento.",
+          {
+            name:
+              error instanceof Error
+                ? error.name
+                : "UnknownError",
+          }
+        );
+
+        res.status(503).json({
+          code: "AI_CONSENT_SERVICE_UNAVAILABLE",
+
+          message:
+            "Não foi possível confirmar sua autorização.",
+        });
+
+        return;
+      }
+
+      if (shouldStop()) {
+        return;
+      }
+
+      // Bloquear respostas de contas excluídas.
+
+      if (finalConsentStatus === "invalid_session") {
+        res.status(401).json({
+          message: "Sessão inválida.",
+        });
+
+        return;
+      }
+
+      // Descartar a resposta caso a autorização
+      // não esteja mais válida.
+
+      if (finalConsentStatus === "consent_required") {
+        res.status(403).json({
+          code: "AI_CONSENT_REQUIRED",
+
+          message:
+            "Sua autorização para utilizar o Assistente IA " +
+            "não está mais válida.",
+
+          currentVersion: AI_CONSENT_VERSION,
+        });
+
+        return;
+      }
+
+      // Bloqueio preventivo de estados desconhecidos.
+
+      if (finalConsentStatus !== "authorized") {
+        res.status(503).json({
+          code: "AI_CONSENT_SERVICE_UNAVAILABLE",
+
+          message:
+            "Não foi possível confirmar sua autorização.",
+        });
+
+        return;
+      }
+
+      if (shouldStop()) {
+        return;
+      }
 
     if (!reply) {
       res.status(502).json({
@@ -602,66 +957,179 @@ de compra ou venda de ativos específicos.
     res.status(200).json({
       reply,
     });
+
   } catch (error) {
-    const providerError = error as {
-      status?: number;
-      code?: number;
-    };
+    // ========================================
+    // VERIFICAR TIMEOUT E CANCELAMENTO
+    // ========================================
+
+    if (shouldStop()) {
+      return;
+    }
+
+    // ========================================
+    // LIMITE DO CONTEXTO FINANCEIRO
+    // ========================================
+
+    if (error instanceof FinancialContextLimitError) {
+      res.status(413).json({
+        code: "FINANCIAL_CONTEXT_LIMIT",
+
+        message:
+          "O volume de dados financeiros excede o limite " +
+          "de análise do assistente.",
+      });
+
+      return;
+    }
+
+    // ========================================
+    // IDENTIFICAR ERRO DO PROVEDOR
+    // ========================================
+
+    const providerError =
+      typeof error === "object" && error !== null
+        ? (error as {
+            status?: unknown;
+            code?: unknown;
+          })
+        : {};
+
+    const rawStatus =
+      providerError.status ?? providerError.code;
 
     const status =
-      providerError.status ??
-      providerError.code;
+      typeof rawStatus === "number"
+        ? rawStatus
+        : undefined;
 
-    if (res.destroyed) return;
-    if (timedOut || status === 504 || status === 408) {
-      res.status(504).json({ message: "O assistente demorou para responder. Tente novamente." });
+    // ========================================
+    // TIMEOUT DO PROVEDOR
+    // ========================================
+
+    if (status === 504 || status === 408) {
+      res.status(504).json({
+        code: "AI_REQUEST_TIMEOUT",
+
+        message:
+          "O assistente demorou para responder. " +
+          "Tente novamente.",
+      });
+
       return;
     }
-    console.error("Falha no Assistente Gemini:", {
-      status,
-      name: error instanceof Error ? error.name : "UnknownError",
-    });
-    if (status === 503 || status === 502 || status === 500) {
-      res.status(503).json({ message: "O serviço de IA está temporariamente indisponível. Tente novamente mais tarde." });
+
+    // ========================================
+    // REGISTRO SEGURO DO ERRO
+    // ========================================
+
+    console.error(
+      "[Assistente IA] Falha no processamento.",
+      {
+        status,
+
+        name:
+          error instanceof Error
+            ? error.name
+            : "UnknownError",
+      }
+    );
+
+    // ========================================
+    // INDISPONIBILIDADE DO SERVIÇO
+    // ========================================
+
+    if (
+      status === 503 ||
+      status === 502 ||
+      status === 500
+    ) {
+      res.status(503).json({
+        code: "AI_SERVICE_UNAVAILABLE",
+
+        message:
+          "O serviço de IA está temporariamente " +
+          "indisponível. Tente novamente mais tarde.",
+      });
+
       return;
     }
+
+    // ========================================
+    // LIMITE DE UTILIZAÇÃO DO GEMINI
+    // ========================================
 
     if (status === 429) {
       res.status(429).json({
+        code: "AI_PROVIDER_RATE_LIMIT",
+
         message:
           "O limite de uso do Gemini foi atingido. " +
           "Tente novamente mais tarde.",
       });
+
       return;
     }
+
+    // ========================================
+    // FALHA DE AUTENTICAÇÃO DO PROVEDOR
+    // ========================================
 
     if (status === 401 || status === 403) {
       res.status(503).json({
+        code: "AI_PROVIDER_AUTH_ERROR",
+
         message:
-          "Não foi possível autenticar o Gemini. " +
-          "Verifique a configuração da API.",
+          "O serviço de IA está temporariamente " +
+          "indisponível.",
       });
+
       return;
     }
+
+    // ========================================
+    // MODELO INDISPONÍVEL
+    // ========================================
 
     if (status === 404) {
       res.status(503).json({
+        code: "AI_MODEL_UNAVAILABLE",
+
         message:
-          "O modelo Gemini configurado não " +
+          "O modelo de IA configurado não " +
           "está disponível.",
       });
+
       return;
     }
 
+    // ========================================
+    // ERRO INESPERADO
+    // ========================================
+
     res.status(500).json({
+      code: "AI_INTERNAL_ERROR",
+
       message:
         "Não foi possível processar sua pergunta.",
     });
+
   } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+    }
+
     res.off("close", onClose);
-    if (req.userId) releaseAssistantRequest(req.userId);
+
+    releaseAssistantRequest(req);
   }
 });
 
-export default router;
+  return router;
+}
+
+// ==========================================
+// ROUTER PADRÃO DA APLICAÇÃO
+// ==========================================
+
+export default createAssistantRouter();

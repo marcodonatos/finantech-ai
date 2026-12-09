@@ -15,7 +15,15 @@ const HOST = "0.0.0.0";
 const NODE_ENV =
   process.env.NODE_ENV || "development";
 
-const SHUTDOWN_TIMEOUT = 10_000;
+const SERVER_CONFIG = {
+  requestTimeout: 60_000,
+
+  headersTimeout: 15_000,
+
+  keepAliveTimeout: 5_000,
+
+  shutdownTimeout: 40_000,
+} as const;
 
 // ==========================================
 // 2. VALIDAÇÃO DA PORTA
@@ -56,15 +64,41 @@ const server = app.listen(PORT, HOST, () => {
 });
 
 // ==========================================
-// 4. ENCERRAMENTO SEGURO
+// 4. CONFIGURAÇÃO DOS TIMEOUTS HTTP
+// ==========================================
+
+server.requestTimeout =
+  SERVER_CONFIG.requestTimeout;
+
+server.headersTimeout =
+  SERVER_CONFIG.headersTimeout;
+
+server.keepAliveTimeout =
+  SERVER_CONFIG.keepAliveTimeout;
+
+// ==========================================
+// 5. CONTROLE DE ENCERRAMENTO
 // ==========================================
 
 let isShuttingDown = false;
+
+let shutdownExitCode = 0;
+
+// ==========================================
+// 6. ENCERRAMENTO SEGURO
+// ==========================================
 
 function shutdown(
   reason: string,
   exitCode = 0
 ): void {
+  // Preserva falhas ocorridas durante
+  // um encerramento já iniciado.
+  shutdownExitCode = Math.max(
+    shutdownExitCode,
+    exitCode
+  );
+
   if (isShuttingDown) {
     return;
   }
@@ -75,23 +109,27 @@ function shutdown(
     `[Servidor] Encerramento iniciado: ${reason}`
   );
 
+  // Limite máximo para encerramento.
   const forceShutdown = setTimeout(() => {
     console.error(
       "[Servidor] Tempo limite de encerramento atingido."
     );
 
+    // Encerra conexões HTTP remanescentes.
+    server.closeAllConnections();
+
     process.exit(1);
-  }, SHUTDOWN_TIMEOUT);
+  }, SERVER_CONFIG.shutdownTimeout);
 
+  // Impede novas conexões e aguarda
+  // as requisições HTTP em andamento.
   server.close(async (error) => {
-    let finalExitCode = exitCode;
-
     if (error) {
       console.error(
         "[Servidor] Falha ao encerrar conexões HTTP."
       );
 
-      finalExitCode = 1;
+      shutdownExitCode = 1;
     }
 
     try {
@@ -105,7 +143,7 @@ function shutdown(
         "[Banco de dados] Falha ao desconectar Prisma."
       );
 
-      finalExitCode = 1;
+      shutdownExitCode = 1;
     } finally {
       clearTimeout(forceShutdown);
 
@@ -113,13 +151,16 @@ function shutdown(
         "[Servidor] Encerramento concluído."
       );
 
-      process.exit(finalExitCode);
+      process.exit(shutdownExitCode);
     }
   });
+
+  // Encerra conexões HTTP ociosas.
+  server.closeIdleConnections();
 }
 
 // ==========================================
-// 5. SINAIS DO SISTEMA
+// 7. SINAIS DO SISTEMA
 // ==========================================
 
 process.on("SIGTERM", () => {
@@ -131,41 +172,40 @@ process.on("SIGINT", () => {
 });
 
 // ==========================================
-// 6. TRATAMENTO DE FALHAS
+// 8. TRATAMENTO DE FALHAS HTTP
 // ==========================================
 
-server.on("error", (error) => {
+server.on("error", () => {
   console.error(
-    "[Servidor] Falha no servidor HTTP.",
-    {
-      name: error.name,
-    }
+    "[Servidor] Falha no servidor HTTP."
   );
 
   shutdown("SERVER_ERROR", 1);
 });
 
-process.on("unhandledRejection", (reason) => {
+// ==========================================
+// 9. PROMISES SEM TRATAMENTO
+// ==========================================
+
+process.on("unhandledRejection", () => {
   console.error(
-    "[Servidor] Promise rejeitada sem tratamento.",
-    {
-      name:
-        reason instanceof Error
-          ? reason.name
-          : "UnknownError",
-    }
+    "[Servidor] Promise rejeitada sem tratamento."
   );
 
   shutdown("UNHANDLED_REJECTION", 1);
 });
 
-process.on("uncaughtException", (error) => {
+// ==========================================
+// 10. EXCEÇÕES NÃO TRATADAS
+// ==========================================
+
+process.on("uncaughtException", () => {
   console.error(
-    "[Servidor] Exceção não tratada.",
-    {
-      name: error.name,
-    }
+    "[Servidor] Exceção não tratada."
   );
 
-  shutdown("UNCAUGHT_EXCEPTION", 1);
+  // Uma exceção não tratada pode deixar
+  // o processo em um estado inconsistente.
+  // Não devemos continuar operando.
+  process.exit(1);
 });

@@ -5,6 +5,8 @@ import { prisma } from "../lib/prisma";
 
 import { Prisma } from "../generated/prisma/client";
 
+import { ASSISTANT_CONFIG } from "../config/assistantConfig";
+
 // ==========================================
 // 1. VALIDAÇÕES
 // ==========================================
@@ -37,14 +39,23 @@ const decimal = (
   return result;
 };
 
-const currency = (value: Decimal): string =>
-  value.toDecimalPlaces(2).toNumber().toLocaleString(
-    "pt-BR",
-    {
-      style: "currency",
-      currency: "BRL",
-    }
+const currency = (value: Decimal): string => {
+  const rounded = value.toDecimalPlaces(2);
+
+  const [integer, fraction] = rounded
+    .abs()
+    .toFixed(2)
+    .split(".");
+
+  const formattedInteger = integer.replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    "."
   );
+
+  const sign = rounded.lessThan(0) ? "-" : "";
+
+  return `${sign}R$ ${formattedInteger},${fraction}`;
+};
 
 const percentage = (value: Decimal): string =>
   `${value.toFixed(2)}%`;
@@ -67,6 +78,14 @@ function calculatePercentage(
 // ==========================================
 // 3. CONTEXTO FINANCEIRO
 // ==========================================
+
+export class FinancialContextLimitError extends Error {
+  constructor() {
+    super("Limite do contexto financeiro excedido.");
+
+    this.name = "FinancialContextLimitError";
+  }
+}
 
 export async function getAdditionalFinancialContext(
   userId: string,
@@ -107,7 +126,7 @@ export async function getAdditionalFinancialContext(
   ] = await Promise.all([
     prisma.goal.findMany({
       where: { userId },
-
+      take: ASSISTANT_CONFIG.maxContextGoals + 1,
       orderBy: [
         { createdAt: "asc" },
         { id: "asc" },
@@ -122,7 +141,7 @@ export async function getAdditionalFinancialContext(
 
     prisma.investment.findMany({
       where: { userId },
-
+      take: ASSISTANT_CONFIG.maxContextInvestments + 1,
       select: {
         category: true,
         quantity: true,
@@ -136,7 +155,7 @@ export async function getAdditionalFinancialContext(
         userId,
         month: currentMonth,
       },
-
+      take: ASSISTANT_CONFIG.maxContextBudgets + 1,
       orderBy: {
         category: "asc",
       },
@@ -147,26 +166,43 @@ export async function getAdditionalFinancialContext(
       },
     }),
 
-    prisma.transaction.groupBy({
-      by: ["category"],
 
-      where: {
-        userId,
+prisma.transaction.groupBy({
+  by: ["category"],
 
-        type: "expense",
+  where: {
+    userId,
 
-        date: {
-          gte: monthStart,
-          lt: nextMonthStart,
-        },
-      },
+    type: "expense",
+
+    date: {
+      gte: monthStart,
+      lt: nextMonthStart,
+    },
+  },
+
+  orderBy: {
+    category: "asc",
+  },
+
+  take:
+    ASSISTANT_CONFIG.maxContextExpenseCategories + 1,
 
       _sum: {
-        amount: true,
-      },
-    }),
-  ]);
+      amount: true,
+    },
+  }),
+]);
 
+if (
+  goals.length > ASSISTANT_CONFIG.maxContextGoals ||
+    investments.length > ASSISTANT_CONFIG.maxContextInvestments ||
+    budgets.length > ASSISTANT_CONFIG.maxContextBudgets ||
+    monthlyExpenses.length >
+      ASSISTANT_CONFIG.maxContextExpenseCategories
+  ) {
+    throw new FinancialContextLimitError();
+  }
   // ========================================
   // 5. METAS FINANCEIRAS
   // ========================================

@@ -44,4 +44,14 @@ export const ASSISTANT_CONFIG = {
   maxConcurrentRequestsPerUser: 1,
   maxGlobalConcurrentRequests: 3,
 
+  // ==========================================
+  // 7. LIMITES DO CONTEXTO FINANCEIRO
+  // ==========================================
+
+  maxContextGoals: 100,
+  maxContextInvestments: 500,
+  maxContextBudgets: 100,
+  maxContextExpenseCategories: 200,
+  maxContextTransactions: 5_000,
+
 } as const;

@@ -4,28 +4,63 @@ import type {
   GoalInput,
 } from "../types";
 
-import { API_BASE_URL } from "../config/api";
+import {
+  authenticatedFetch,
+} from "./authenticatedFetch";
 
 // ==========================================
 // 1. CONFIGURAÇÕES
 // ==========================================
 
-const TOKEN_KEY = "finantech-auth-token";
+const MAX_AMOUNT = 999_999_999_999.99;
 
 // ==========================================
-// 2. AUTENTICAÇÃO
+// 2. VALIDAR RESPOSTA DE META FINANCEIRA
 // ==========================================
 
-function getToken(): string {
-  const token = sessionStorage.getItem(TOKEN_KEY);
-
-  if (!token) {
+function validateGoal(
+  value: unknown
+): FinancialGoal {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value)
+  ) {
     throw new Error(
-      "Sessão não encontrada. Faça login novamente."
+      "O servidor retornou uma meta financeira inválida."
     );
   }
 
-  return token;
+  const goal = value as Record<string, unknown>;
+
+  if (
+    typeof goal.id !== "string" ||
+    !goal.id.trim() ||
+
+    typeof goal.name !== "string" ||
+    !goal.name.trim() ||
+
+    typeof goal.targetAmount !== "number" ||
+    !Number.isFinite(goal.targetAmount) ||
+    goal.targetAmount <= 0 ||
+
+    typeof goal.currentAmount !== "number" ||
+    !Number.isFinite(goal.currentAmount) ||
+    goal.currentAmount < 0 ||
+
+    typeof goal.deadline !== "string" ||
+
+    typeof goal.createdAt !== "string" ||
+    !Number.isFinite(
+      Date.parse(goal.createdAt)
+    )
+  ) {
+    throw new Error(
+      "O servidor retornou dados de meta financeira inválidos."
+    );
+  }
+
+  return value as FinancialGoal;
 }
 
 // ==========================================
@@ -36,60 +71,42 @@ async function request<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getToken();
-
-  const headers = new Headers(options.headers);
-
-  headers.set(
-    "Authorization",
-    `Bearer ${token}`
+  const response = await authenticatedFetch(
+    `/goals${endpoint}`,
+    options
   );
 
-  if (options.body) {
-    headers.set(
-      "Content-Type",
-      "application/json"
-    );
-  }
-
-  let response: Response;
-
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/goals${endpoint}`,
-      {
-        ...options,
-        headers,
-        cache: "no-store",
-      }
-    );
-  } catch {
-    throw new Error(
-      "Não foi possível conectar ao servidor. Tente novamente."
-    );
-  }
-
-  if (response.status === 401) {
-    throw new Error(
-      "Sua sessão expirou. Faça login novamente."
-    );
-  }
+  // ========================================
+  // 4. TRATAR ERROS DA API
+  // ========================================
 
   if (!response.ok) {
-    const error = await response
+    const result: unknown = await response
       .json()
       .catch(() => null);
 
-    throw new Error(
-      typeof error?.message === "string"
-        ? error.message
-        : "Não foi possível concluir a operação."
-    );
+    const message =
+      result &&
+      typeof result === "object" &&
+      "message" in result &&
+      typeof result.message === "string"
+        ? result.message
+        : "Não foi possível concluir a operação.";
+
+    throw new Error(message);
   }
+
+  // ========================================
+  // 5. RESPOSTAS SEM CONTEÚDO
+  // ========================================
 
   if (response.status === 204) {
     return undefined as T;
   }
+
+  // ========================================
+  // 6. PROCESSAR RESPOSTA
+  // ========================================
 
   try {
     return (await response.json()) as T;
@@ -101,36 +118,61 @@ async function request<T>(
 }
 
 // ==========================================
-// 4. SERVIÇO DE METAS FINANCEIRAS
+// 7. SERVIÇO DE METAS FINANCEIRAS
 // ==========================================
 
 export const goalService = {
-  list(): Promise<FinancialGoal[]> {
-    return request<FinancialGoal[]>("");
+  // Listar metas financeiras
+
+  async list(): Promise<FinancialGoal[]> {
+    const result = await request<unknown>("");
+
+    if (!Array.isArray(result)) {
+      throw new Error(
+        "O servidor retornou uma lista de metas inválida."
+      );
+    }
+
+    return result.map(validateGoal);
   },
 
-  create(data: GoalInput): Promise<FinancialGoal> {
-    return request<FinancialGoal>("", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
+  // Criar meta financeira
+
+  async create(
+    data: GoalInput
+  ): Promise<FinancialGoal> {
+    const result = await request<unknown>(
+      "",
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      }
+    );
+
+    return validateGoal(result);
   },
 
-  update(
+  // Atualizar meta financeira
+
+  async update(
     id: string,
     data: GoalInput
   ): Promise<FinancialGoal> {
-    return request<FinancialGoal>(
+    const result = await request<unknown>(
       `/${encodeURIComponent(id)}`,
       {
         method: "PUT",
         body: JSON.stringify(data),
       }
     );
+
+    return validateGoal(result);
   },
 
-  delete(id: string): Promise<void> {
-    return request<void>(
+  // Excluir meta financeira
+
+  async delete(id: string): Promise<void> {
+    await request<void>(
       `/${encodeURIComponent(id)}`,
       {
         method: "DELETE",
@@ -138,16 +180,32 @@ export const goalService = {
     );
   },
 
-  contribute(
+  // Adicionar contribuição financeira
+
+  async contribute(
     id: string,
     amount: number
   ): Promise<FinancialGoal> {
-    return request<FinancialGoal>(
+    if (
+      typeof amount !== "number" ||
+      !Number.isFinite(amount) ||
+      amount < 0.01 ||
+      amount > MAX_AMOUNT ||
+      Number(amount.toFixed(2)) !== amount
+    ) {
+      throw new Error(
+        "Informe um valor de contribuição válido, com até duas casas decimais."
+      );
+    }
+
+    const result = await request<unknown>(
       `/${encodeURIComponent(id)}/contribute`,
       {
         method: "POST",
         body: JSON.stringify({ amount }),
       }
     );
+
+    return validateGoal(result);
   },
 };

@@ -14,6 +14,11 @@ import { ASSISTANT_CONFIG } from "../config/assistantConfig";
 
 const activeRequests = new Map<string, number>();
 
+const requestReservations = new WeakMap<
+  AuthRequest,
+  string
+>();
+
 let globalActiveRequests = 0;
 
 // ==========================================
@@ -30,6 +35,16 @@ export function assistantConcurrency(
   if (!userId) {
     res.status(401).json({
       message: "Usuário não autenticado.",
+    });
+
+    return;
+  }
+
+  // Impede o registro duplicado da mesma requisição.
+  if (requestReservations.has(req)) {
+    res.status(500).json({
+      message:
+        "Não foi possível processar a solicitação.",
     });
 
     return;
@@ -87,8 +102,10 @@ export function assistantConcurrency(
 
   globalActiveRequests += 1;
 
-  // A rota é responsável pela liberação
-  // da requisição no bloco finally.
+  requestReservations.set(req, userId);
+
+  // A liberação deve ocorrer no finally da rota,
+  // após o encerramento do processamento.
 
   next();
 }
@@ -98,8 +115,19 @@ export function assistantConcurrency(
 // ==========================================
 
 export function releaseAssistantRequest(
-  userId: string
+  req: AuthRequest
 ): void {
+  const userId = requestReservations.get(req);
+
+  // Requisição inexistente ou já liberada.
+  if (!userId) {
+    return;
+  }
+
+  // Impede que a mesma requisição seja liberada
+  // mais de uma vez.
+  requestReservations.delete(req);
+
   const userActiveRequests =
     activeRequests.get(userId) ?? 0;
 
