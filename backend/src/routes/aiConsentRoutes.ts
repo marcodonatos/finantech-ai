@@ -358,6 +358,7 @@ router.post("/", async (req: AuthRequest, res) => {
           : "A autorização já está registrada.",
 
         ...consent,
+        consent,
       });
 
       return;
@@ -479,6 +480,7 @@ router.delete("/", async (req: AuthRequest, res) => {
         "Autorização revogada com sucesso.",
 
       ...consent,
+      consent,
     });
   } catch (error) {
     if (isResponseClosed(res)) {
