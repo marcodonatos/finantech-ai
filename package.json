@@ -4,11 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
-  },
+  "dev": "vite",
+  "build": "tsc -b && vite build",
+  "build:preview": "tsc -b && vite build --mode local-preview --outDir dist-preview",
+  "lint": "oxlint",
+  "preview": "vite preview",
+  "preview:local": "vite preview --mode local-preview --outDir dist-preview --host localhost --port 4173 --strictPort"
+},
   "dependencies": {
     "@tailwindcss/vite": "^4.3.4",
     "lucide-react": "^1.68.0",

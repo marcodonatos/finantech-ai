@@ -1,22 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import "./App.css";
 
 import MainLayout from "./layout/MainLayout";
-import Dashboard from "./pages/Dashboard";
-import Transactions from "./pages/Transactions";
-import Goals from "./pages/Goals";
-import Investments from "./pages/Investments";
-import Assistant from "./pages/Assistant";
 import Login from "./pages/Login";
-import Settings from "./pages/Settings";
 
 // Componente de aceite dos termos
 import TermsAcceptanceCard from "./components/TermsAcceptanceCard";
-
-// Páginas legais
-import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
-import TermsOfUse from "./pages/legal/TermsOfUse";
 
 // Configurações
 import { TERMS_VERSION } from "./config/terms";
@@ -31,6 +21,16 @@ import { useInvestments } from "./hooks/useInvestments";
 // Providers financeiros
 import { TransactionsProvider } from "./contexts/TransactionsProvider";
 import { BudgetsProvider } from "./contexts/BudgetsProvider";
+
+// Páginas carregadas sob demanda
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Transactions = lazy(() => import("./pages/Transactions"));
+const Goals = lazy(() => import("./pages/Goals"));
+const Investments = lazy(() => import("./pages/Investments"));
+const Assistant = lazy(() => import("./pages/Assistant"));
+const Settings = lazy(() => import("./pages/Settings"));
+const PrivacyPolicy = lazy(() => import("./pages/legal/PrivacyPolicy"));
+const TermsOfUse = lazy(() => import("./pages/legal/TermsOfUse"));
 
 // ==========================================
 // 1. TIPOS DE NAVEGAÇÃO LEGAL
@@ -111,6 +111,15 @@ function LoadingScreen({
   );
 }
 
+function PageLoading() {
+  return (
+    <div role="status" aria-live="polite" className="flex min-h-48 items-center justify-center gap-3 text-sm text-slate-500">
+      <div aria-hidden="true" className="h-6 w-6 animate-spin rounded-full border-2 border-blue-100 border-t-blue-600" />
+      Carregando página...
+    </div>
+  );
+}
+
 // ==========================================
 // 4. CONFIGURAÇÕES COM ACESSO RESTRITO
 // ==========================================
@@ -170,9 +179,9 @@ function RestrictedAccount({
             Os módulos financeiros permanecem bloqueados.
           </div>
 
-          <Settings
-            onOpenLegalPage={onOpenLegalPage}
-          />
+          <Suspense fallback={<PageLoading />}>
+            <Settings onOpenLegalPage={onOpenLegalPage} />
+          </Suspense>
 
           <LegalLinks
             onOpenLegalPage={onOpenLegalPage}
@@ -258,65 +267,68 @@ function AuthenticatedApp({
       activePage={activePage}
       onNavigate={setActivePage}
     >
-      {activePage === "Dashboard" ? (
-        <Dashboard
-          transactions={transactions}
-          transactionsLoading={transactionsLoading}
-          transactionsError={transactionsError}
-          onRefreshTransactions={refreshTransactions}
-          goals={goals}
-          investments={investments}
-          goalsLoading={goalsLoading}
-          investmentsLoading={investmentsLoading}
-          goalsError={goalsError}
-          investmentsError={investmentsError}
-        />
-      ) : activePage === "Movimentações" ? (
-        <Transactions
-          transactions={transactions}
-          onAdd={addTransaction}
-          onUpdate={updateTransaction}
-          onDelete={deleteTransaction}
-        />
-      ) : activePage === "Planejamento" ? (
-        <Goals
-          goals={goals}
-          loading={goalsLoading}
-          error={goalsError}
-          onAdd={addGoal}
-          onUpdate={updateGoal}
-          onDelete={deleteGoal}
-          onContribute={contributeToGoal}
-        />
-      ) : activePage === "Investimentos" ? (
-        <Investments
-          investments={investments}
-          loading={investmentsLoading}
-          error={investmentsError}
-          onAdd={addInvestment}
-          onUpdate={updateInvestment}
-          onDelete={deleteInvestment}
-        />
-      ) : activePage === "Assistente IA" ? (
-        <Assistant />
-      ) : activePage === "Configurações" ? (
-        <Settings
-          onOpenLegalPage={onOpenLegalPage}
-        />
-      ) : (
-        <section className="rounded-2xl border border-slate-200 bg-white p-8">
+      <Suspense fallback={<PageLoading />}>
+        {activePage === "Dashboard" ? (
+          <Dashboard
+            transactions={transactions}
+            transactionsLoading={transactionsLoading}
+            transactionsError={transactionsError}
+            onRefreshTransactions={refreshTransactions}
+            goals={goals}
+            investments={investments}
+            goalsLoading={goalsLoading}
+            investmentsLoading={investmentsLoading}
+            goalsError={goalsError}
+            investmentsError={investmentsError}
+          />
+        ) : activePage === "Movimentações" ? (
+          <Transactions
+            transactions={transactions}
+            onAdd={addTransaction}
+            onUpdate={updateTransaction}
+            onDelete={deleteTransaction}
+          />
+        ) : activePage === "Planejamento" ? (
+          <Goals
+            goals={goals}
+            loading={goalsLoading}
+            error={goalsError}
+            onAdd={addGoal}
+            onUpdate={updateGoal}
+            onDelete={deleteGoal}
+            onContribute={contributeToGoal}
+          />
+        ) : activePage === "Investimentos" ? (
+          <Investments
+            investments={investments}
+            loading={investmentsLoading}
+            error={investmentsError}
+            onAdd={addInvestment}
+            onUpdate={updateInvestment}
+            onDelete={deleteInvestment}
+          />
+        ) : activePage === "Assistente IA" ? (
+          <Assistant />
+        ) : activePage === "Configurações" ? (
+          <Settings
+            onOpenLegalPage={onOpenLegalPage}
+          />
+        ) : (
+          <section className="rounded-2xl border border-slate-200 bg-white p-8">
 
-          <h2 className="text-xl font-bold text-slate-900">
-            {activePage}
-          </h2>
+            <h2 className="text-xl font-bold text-slate-900">
+              {activePage}
+            </h2>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Este módulo será desenvolvido nas próximas
-            etapas do FinanTech AI.
-          </p>
+            <p className="mt-2 text-sm text-slate-500">
+              Este módulo será desenvolvido nas próximas
+              etapas do FinanTech AI.
+            </p>
 
-        </section>
-      )}
+          </section>
+        )}
+
+      </Suspense>
 
       {/* Links legais dentro da plataforma */}
       <LegalLinks
@@ -422,19 +434,22 @@ function SessionApp() {
 
       </div>
 
-      {/* Política de Privacidade */}
-      {legalPage === "privacy" && (
-        <PrivacyPolicy
-          onBack={closeLegalPage}
-        />
-      )}
+      <Suspense fallback={<LoadingScreen message="Carregando documento..." />}>
+        {/* Política de Privacidade */}
+        {legalPage === "privacy" && (
+          <PrivacyPolicy
+            onBack={closeLegalPage}
+          />
+        )}
 
-      {/* Termos de Uso */}
-      {legalPage === "terms" && (
-        <TermsOfUse
-          onBack={closeLegalPage}
-        />
-      )}
+        {/* Termos de Uso */}
+        {legalPage === "terms" && (
+          <TermsOfUse
+            onBack={closeLegalPage}
+          />
+        )}
+
+      </Suspense>
 
     </>
   );
