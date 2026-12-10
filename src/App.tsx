@@ -31,6 +31,9 @@ const Assistant = lazy(() => import("./pages/Assistant"));
 const Settings = lazy(() => import("./pages/Settings"));
 const PrivacyPolicy = lazy(() => import("./pages/legal/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./pages/legal/TermsOfUse"));
+const LandingPage = lazy(
+  () => import("./pages/LandingPage")
+);
 
 // ==========================================
 // 1. TIPOS DE NAVEGAÇÃO LEGAL
@@ -355,6 +358,17 @@ function SessionApp() {
   const [legalPage, setLegalPage] =
     useState<LegalPage | null>(null);
 
+    const [publicPage, setPublicPage] = useState<
+      "landing" | "login" | "register"
+    >("landing");
+
+    function navigatePublic(
+      page: "landing" | "login" | "register"
+    ) {
+      setPublicPage(page);
+      window.scrollTo(0, 0);
+    }
+
   // ========================================
   // 7. NAVEGAÇÃO LEGAL
   // ========================================
@@ -403,14 +417,26 @@ function SessionApp() {
         hidden={legalPage !== null}
       >
 
-        {!user ? (
-
-          // Usuário não autenticado
+       {!user ? (
+        publicPage === "landing" ? (
+          <Suspense
+            fallback={<LoadingScreen />}
+          >
+            <LandingPage
+              onLogin={() => navigatePublic("login")}
+              onRegister={() => navigatePublic("register")}
+              onOpenLegalPage={openLegalPage}
+            />
+          </Suspense>
+        ) : (
           <Login
+            key={publicPage}
+            initialMode={publicPage}
             onOpenLegalPage={openLegalPage}
+            onBack={() => navigatePublic("landing")}
           />
-
-        ) : hasValidTerms ? (
+        )
+      ) : hasValidTerms ? (
 
           // Recursos financeiros liberados
           // somente após o aceite válido

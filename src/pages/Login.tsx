@@ -12,7 +12,7 @@ import {
   AlertCircle,
   ChartNoAxesCombined,
   Target,
-  BrainCircuit,
+  BrainCircuit, ArrowLeft,
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -37,8 +37,8 @@ const features = [
   },
   {
     icon: BrainCircuit,
-    title: "Assistente com inteligência artificial",
-    description: "Receba análises e orientações para suas finanças.",
+    title: "Assistente com IA — Em breve",
+    description: "Estamos preparando uma nova experiência de orientação financeira inteligente.",
   },
 ];
 
@@ -59,12 +59,20 @@ const inputClassName = `
 
 interface LoginProps {
   onOpenLegalPage: (page: "privacy" | "terms") => void;
+  initialMode?: "login" | "register";
+  onBack?: () => void;
 }
 
-export default function Login({ onOpenLegalPage }: LoginProps) {
+export default function Login({
+  onOpenLegalPage,
+  initialMode = "login",
+  onBack,
+}: LoginProps) {
   const { login, register } = useAuth();
 
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(
+    initialMode
+  );
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -241,7 +249,7 @@ export default function Login({ onOpenLegalPage }: LoginProps) {
           <p className="mt-5 max-w-lg text-base leading-relaxed text-blue-100">
             Controle seus gastos, acompanhe seus
             investimentos e planeje seu futuro com
-            inteligência artificial.
+            tecnologia, organização e inteligência financeira.
           </p>
 
           {/* Benefícios */}
@@ -290,6 +298,17 @@ export default function Login({ onOpenLegalPage }: LoginProps) {
         "
       >
         <div className="w-full max-w-md">
+          {onBack && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onBack}
+              className="mb-6 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-slate-600 transition hover:text-blue-600 disabled:opacity-50"
+            >
+              <ArrowLeft size={18} aria-hidden="true" />
+              Voltar para o início
+            </button>
+          )}
 
           {/* Logo mobile */}
           <div className="mb-6 text-center lg:hidden">
