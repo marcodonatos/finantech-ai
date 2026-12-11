@@ -18,9 +18,10 @@ import { useTransactions } from "./hooks/useTransactions";
 import { useGoals } from "./hooks/useGoals";
 import { useInvestments } from "./hooks/useInvestments";
 
-// Providers financeiros
+// Providers financeiros e assinaturas
 import { TransactionsProvider } from "./contexts/TransactionsProvider";
 import { BudgetsProvider } from "./contexts/BudgetsProvider";
+import { SubscriptionProvider } from "./contexts/SubscriptionProvider";
 
 // Páginas carregadas sob demanda
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -31,9 +32,8 @@ const Assistant = lazy(() => import("./pages/Assistant"));
 const Settings = lazy(() => import("./pages/Settings"));
 const PrivacyPolicy = lazy(() => import("./pages/legal/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./pages/legal/TermsOfUse"));
-const LandingPage = lazy(
-  () => import("./pages/LandingPage")
-);
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const Subscription = lazy(() => import("./pages/Subscription"));
 
 // ==========================================
 // 1. TIPOS DE NAVEGAÇÃO LEGAL
@@ -127,36 +127,54 @@ function PageLoading() {
 // 4. CONFIGURAÇÕES COM ACESSO RESTRITO
 // ==========================================
 
+
+
 function RestrictedAccount({
   onOpenLegalPage,
 }: LegalNavigationProps) {
-  const [showSettings, setShowSettings] =
-    useState(false);
+  const [restrictedPage, setRestrictedPage] =
+    useState<"settings" | "subscription" | null>(
+      null
+    );
 
   const { logout } = useAuth();
 
-  if (showSettings) {
+  function navigateRestricted(
+    page: "settings" | "subscription" | null
+  ) {
+    setRestrictedPage(page);
+    window.scrollTo(0, 0);
+  }
+
+  if (restrictedPage !== null) {
     return (
       <div className="min-h-dvh bg-slate-50">
 
+        {/* Cabeçalho */}
+
         <header className="border-b border-slate-200 bg-white">
+
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
 
             <div>
+
               <h1 className="text-lg font-bold text-blue-600">
                 FinanTech AI
               </h1>
 
               <p className="text-xs text-slate-500">
-                Gerenciamento de conta e privacidade
+                {restrictedPage === "subscription"
+                  ? "Gerenciamento de assinatura"
+                  : "Gerenciamento de conta e privacidade"}
               </p>
+
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
 
               <button
                 type="button"
-                onClick={() => setShowSettings(false)}
+                onClick={() => navigateRestricted(null)}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 Voltar
@@ -171,19 +189,86 @@ function RestrictedAccount({
               </button>
 
             </div>
+
           </div>
+
         </header>
+
+        {/* Conteúdo */}
 
         <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
 
           <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-            Você pode gerenciar sua conta e seus dados
-            pessoais sem aceitar os Termos de Uso vigentes.
+
+            Você pode consultar sua assinatura e gerenciar
+            sua conta e seus dados pessoais sem aceitar
+            os Termos de Uso vigentes.
+
             Os módulos financeiros permanecem bloqueados.
+
           </div>
 
+          {/* Navegação restrita */}
+
+          <nav
+            aria-label="Gerenciamento de conta"
+            className="mb-6 flex flex-wrap gap-2"
+          >
+
+            <button
+              type="button"
+              aria-current={
+                restrictedPage === "settings"
+                  ? "page"
+                  : undefined
+              }
+              onClick={() =>
+                navigateRestricted("settings")
+              }
+              className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                restrictedPage === "settings"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Conta e privacidade
+            </button>
+
+            <button
+              type="button"
+              aria-current={
+                restrictedPage === "subscription"
+                  ? "page"
+                  : undefined
+              }
+              onClick={() =>
+                navigateRestricted("subscription")
+              }
+              className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                restrictedPage === "subscription"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Minha assinatura
+            </button>
+
+          </nav>
+
+          {/* Páginas permitidas */}
+
           <Suspense fallback={<PageLoading />}>
-            <Settings onOpenLegalPage={onOpenLegalPage} />
+
+            {restrictedPage === "settings" ? (
+              <Settings
+                onOpenLegalPage={onOpenLegalPage}
+              />
+            ) : (
+              <SubscriptionProvider>
+                <Subscription />
+              </SubscriptionProvider>
+            )}
+
           </Suspense>
 
           <LegalLinks
@@ -191,12 +276,14 @@ function RestrictedAccount({
           />
 
         </main>
+
       </div>
     );
   }
 
   return (
     <>
+
       <TermsAcceptanceCard
         onOpenLegalPage={onOpenLegalPage}
       />
@@ -204,21 +291,36 @@ function RestrictedAccount({
       <div className="border-t border-slate-200 bg-slate-50 px-4 py-5 text-center">
 
         <p className="mb-3 text-sm text-slate-500">
-          Deseja gerenciar sua conta ou seus dados pessoais?
+          Deseja gerenciar sua conta, seus dados
+          pessoais ou consultar sua assinatura?
         </p>
 
-        <button
-          type="button"
-          onClick={() => {
-            setShowSettings(true);
-            window.scrollTo(0, 0);
-          }}
-          className="rounded-xl border border-blue-200 bg-white px-5 py-3 text-sm font-medium text-blue-600 transition hover:bg-blue-50"
-        >
-          Gerenciar conta e privacidade
-        </button>
+        <div className="flex flex-wrap justify-center gap-3">
+
+          <button
+            type="button"
+            onClick={() =>
+              navigateRestricted("settings")
+            }
+            className="rounded-xl border border-blue-200 bg-white px-5 py-3 text-sm font-medium text-blue-600 transition hover:bg-blue-50"
+          >
+            Gerenciar conta e privacidade
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              navigateRestricted("subscription")
+            }
+            className="rounded-xl border border-blue-200 bg-white px-5 py-3 text-sm font-medium text-blue-600 transition hover:bg-blue-50"
+          >
+            Minha assinatura
+          </button>
+
+        </div>
 
       </div>
+
     </>
   );
 }
@@ -312,11 +414,14 @@ function AuthenticatedApp({
           />
         ) : activePage === "Assistente IA" ? (
           <Assistant />
+        ) : activePage === "Assinatura" ? (
+          <Subscription />
         ) : activePage === "Configurações" ? (
           <Settings
             onOpenLegalPage={onOpenLegalPage}
           />
         ) : (
+
           <section className="rounded-2xl border border-slate-200 bg-white p-8">
 
             <h2 className="text-xl font-bold text-slate-900">
@@ -440,13 +545,16 @@ function SessionApp() {
 
           // Recursos financeiros liberados
           // somente após o aceite válido
-          <TransactionsProvider>
-            <BudgetsProvider>
-              <AuthenticatedApp
-                onOpenLegalPage={openLegalPage}
-              />
-            </BudgetsProvider>
-          </TransactionsProvider>
+          <SubscriptionProvider>
+            <TransactionsProvider>
+              <BudgetsProvider>
+                <AuthenticatedApp
+                  onOpenLegalPage={openLegalPage}
+                />
+              </BudgetsProvider>
+            </TransactionsProvider>
+          </SubscriptionProvider>
+
 
         ) : (
 

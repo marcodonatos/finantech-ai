@@ -3,6 +3,7 @@ import { Menu, LogOut } from "lucide-react";
 
 import NotificationCenter from "./NotificationCenter";
 import { useAuth } from "../hooks/useAuth";
+import { useSubscription } from "../hooks/useSubscription";
 
 interface HeaderProps {
   title: string;
@@ -31,6 +32,12 @@ export default function Header({
   onMenuClick,
 }: HeaderProps) {
   const { user, logout } = useAuth();
+
+  const {
+  plan,
+  loading: subscriptionLoading,
+  error: subscriptionError,
+} = useSubscription();
 
   const initials = getInitials(user?.name);
 
@@ -81,8 +88,29 @@ export default function Header({
       {/* Notificações e perfil */}
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
 
-        {/* Central de notificações */}
-        <NotificationCenter />
+
+      {/* Identificação do plano */}
+      <div
+        className={`hidden rounded-full px-3 py-1.5 text-xs font-semibold sm:inline-flex ${
+          plan === "PREMIUM" &&
+          !subscriptionLoading &&
+          !subscriptionError
+            ? "bg-blue-50 text-blue-700"
+            : "bg-slate-100 text-slate-600"
+        }`}
+      >
+        {subscriptionLoading
+          ? "Consultando plano..."
+          : subscriptionError || !plan
+            ? "Plano indisponível"
+            : plan === "PREMIUM"
+              ? "Plano Premium"
+              : "Plano Free"}
+      </div>
+
+      {/* Central de notificações */}
+      <NotificationCenter />
+
 
         {/* Separador */}
         <div

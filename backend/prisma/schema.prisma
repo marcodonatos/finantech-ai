@@ -7,6 +7,19 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Plan {
+  FREE
+  PREMIUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PENDING
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
 model User {
   id       String @id @default(uuid())
   name     String
@@ -28,6 +41,12 @@ model User {
   budgets      Budget[]
   goals        Goal[]
   investments  Investment[]
+
+  /// Assinatura
+  subscription Subscription?
+
+  // Controle de utilização da IA
+  aiUsage AIUsage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -65,8 +84,6 @@ model Budget {
   @@unique([userId, category, month])
 }
 
-
-
 model Goal {
   id            String    @id @default(uuid())
   title         String
@@ -99,4 +116,68 @@ model Investment {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+}
+
+model Subscription {
+  id     String             @id @default(uuid())
+  plan   Plan               @default(FREE)
+  status SubscriptionStatus @default(ACTIVE)
+
+  // Período da assinatura
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+
+  // Cancelamento
+  cancelAtPeriodEnd Boolean   @default(false)
+  canceledAt        DateTime?
+
+  // Integração futura com pagamentos
+  provider               String?
+  providerCustomerId     String?
+  providerSubscriptionId String?
+
+  // Relacionamento com usuário
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerSubscriptionId])
+  @@index([status, currentPeriodEnd])
+}
+
+enum AIUsagePeriod {
+  DAILY
+  MONTHLY
+}
+
+model AIUsage {
+  id String @id @default(uuid())
+
+  period      AIUsagePeriod
+  periodStart DateTime      @db.Date
+  requests    Int           @default(0)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, period, periodStart])
+  @@index([period, periodStart])
+}
+
+model AIGlobalUsage {
+  id String @id @default(uuid())
+
+  period      AIUsagePeriod
+  periodStart DateTime      @db.Date
+  requests    Int           @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([period, periodStart])
 }

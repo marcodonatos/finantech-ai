@@ -7,6 +7,7 @@ import {
   BrainCircuit,
   Settings,
   Wallet,
+  CreditCard,
   X,
 } from "lucide-react";
 
@@ -23,6 +24,7 @@ const menuItems = [
   { label: "Planejamento", icon: Target },
   { label: "Investimentos", icon: ChartNoAxesCombined },
   { label: "Assistente IA", icon: BrainCircuit },
+  { label: "Assinatura", icon: CreditCard },
   { label: "Configurações", icon: Settings },
 ];
 

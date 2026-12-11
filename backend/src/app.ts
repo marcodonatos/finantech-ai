@@ -19,6 +19,7 @@ import assistantRoutes from "./routes/assistantRoutes";
 import aiConsentRoutes from "./routes/aiConsentRoutes";
 import termsRoutes from "./routes/termsRoutes";
 import accountRoutes from "./routes/accountRoutes";
+import subscriptionRoutes from "./routes/subscriptionRoutes";
 
 const app = express();
 
@@ -266,6 +267,15 @@ app.use("/api/terms", termsRoutes);
 // ==========================================
 
 app.use("/api/account", accountRoutes);
+
+// ==========================================
+// GERENCIAMENTO DE ASSINATURAS
+// ==========================================
+
+app.use(
+  "/api/subscription",
+  subscriptionRoutes
+);
 
 // ==========================================
 // 11. ROTAS FINANCEIRAS

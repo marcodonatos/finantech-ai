@@ -24,6 +24,12 @@ import {
   isCurrentSession as isAuthSessionCurrent,
 } from "../utils/authSession";
 
+import AIUsageCard from "../components/assistant/AIUsageCard";
+
+import { getAIUsage } from "../services/aiUsageService";
+
+import type { AIUsageResponse } from "../types/aiUsage";
+
 interface Message {
   id: string;
   role: "assistant" | "user";
@@ -116,6 +122,30 @@ export default function Assistant() {
     useState<string | null>(null);
 
   // ==========================================
+  // ESTADOS DE CONSUMO DA IA
+  // ==========================================
+
+  const [usage, setUsage] =
+    useState<AIUsageResponse | null>(null);
+
+  const [usageLoading, setUsageLoading] =
+    useState(true);
+
+  const [usageError, setUsageError] =
+    useState<string | null>(null);
+
+  const usageControllerRef =
+    useRef<AbortController | null>(null);
+
+  const canSendMessage =
+    !usageLoading &&
+    !usageError &&
+    usage !== null &&
+    usage.assistantEnabled &&
+    usage.daily.remaining > 0 &&
+    usage.monthly.remaining > 0;
+
+  // ==========================================
   // 3. CONTROLE DE REQUISIÇÕES
   // ==========================================
 
@@ -142,7 +172,7 @@ export default function Assistant() {
   // 4. PROTEÇÃO DA SESSÃO
   // ==========================================
 
- 
+
   function isCurrentSession(
     token: string,
     lifecycle: number
@@ -246,7 +276,75 @@ export default function Assistant() {
       }
     }
   }
+// ==========================================
+// CONSULTAR CONSUMO DO ASSISTENTE
+// ==========================================
 
+async function refreshUsage() {
+  if (!mountedRef.current) {
+    return;
+  }
+
+  const token = getSessionToken();
+
+  if (!token) {
+    setUsage(null);
+    setUsageLoading(false);
+    setUsageError("Sua sessão expirou.");
+    return;
+  }
+
+  const lifecycle = lifecycleRef.current;
+
+  if (!isCurrentSession(token, lifecycle)) {
+    return;
+  }
+
+  usageControllerRef.current?.abort();
+
+  const controller = new AbortController();
+
+  usageControllerRef.current = controller;
+
+  const isCurrentOperation = () =>
+    isCurrentSession(token, lifecycle) &&
+    usageControllerRef.current === controller &&
+    !controller.signal.aborted;
+
+  setUsageLoading(true);
+  setUsageError(null);
+
+  try {
+    const data = await getAIUsage(
+      controller.signal
+    );
+
+    if (!isCurrentOperation()) {
+      return;
+    }
+
+    setUsage(data);
+
+  } catch (err) {
+    if (!isCurrentOperation()) {
+      return;
+    }
+
+    setUsage(null);
+
+    setUsageError(
+      err instanceof Error
+        ? err.message
+        : "Não foi possível consultar o consumo."
+    );
+
+  } finally {
+    if (isCurrentOperation()) {
+      usageControllerRef.current = null;
+      setUsageLoading(false);
+    }
+  }
+}
   // ==========================================
   // 6. INICIALIZAÇÃO E LIMPEZA
   // ==========================================
@@ -262,6 +360,7 @@ export default function Assistant() {
     consentBusy.current = false;
 
     void refreshConsent();
+    void refreshUsage();
 
     return () => {
       mountedRef.current = false;
@@ -280,6 +379,9 @@ export default function Assistant() {
       sendingRef.current = false;
 
       consentBusy.current = false;
+
+      usageControllerRef.current?.abort();
+      usageControllerRef.current = null;
     };
   }, []);
 
@@ -472,7 +574,8 @@ export default function Assistant() {
       !question ||
       sendingRef.current ||
       consentBusy.current ||
-      !consent?.accepted
+      !consent?.accepted ||
+      !canSendMessage
     ) {
       return;
     }
@@ -589,12 +692,22 @@ export default function Assistant() {
         return;
       }
 
-      // Apenas respostas de sucesso precisam de JSON.
+      // Ler respostas de sucesso e erros de limite.
       let rawData: unknown = null;
+
       if (response.ok) {
         rawData = await readBoundedJSON(response);
+
+      } else if (response.status === 429) {
+        try {
+          rawData = await readBoundedJSON(response);
+        } catch {
+          rawData = null;
+        }
+
       } else {
-        void response.body?.cancel().catch(() => undefined);
+        void response.body?.cancel()
+          .catch(() => undefined);
       }
 
       if (!isCurrentRequest()) return;
@@ -634,9 +747,20 @@ export default function Assistant() {
       // ======================================
 
       if (response.status === 429) {
-        throw new Error(
-          "Limite de solicitações atingido. Aguarde alguns instantes antes de tentar novamente."
-        );
+        switch (data?.code) {
+          case "AI_DAILY_LIMIT_REACHED":
+            throw new Error("Você atingiu seu limite diário de perguntas. Aguarde a renovação amanhã.");
+          case "AI_MONTHLY_LIMIT_REACHED":
+            throw new Error("Você atingiu seu limite mensal de perguntas. Aguarde o início do próximo mês.");
+          case "AI_GLOBAL_DAILY_LIMIT_REACHED":
+            throw new Error("O limite diário da plataforma foi atingido. Tente novamente amanhã.");
+          case "AI_GLOBAL_MONTHLY_LIMIT_REACHED":
+            throw new Error("O limite mensal da plataforma foi atingido. Tente novamente no próximo mês.");
+          case "AI_PROVIDER_RATE_LIMIT":
+            throw new Error("O provedor de IA atingiu seu limite de utilização.");
+          default:
+            throw new Error("Limite de solicitações atingido. Aguarde alguns instantes antes de tentar novamente.");
+        }
       }
 
       if (response.status === 503) {
@@ -733,6 +857,7 @@ export default function Assistant() {
         if (
           isCurrentSession(token, lifecycle)
         ) {
+          void refreshUsage();
           setLoading(false);
         }
       }
@@ -783,6 +908,12 @@ export default function Assistant() {
       {consentError && (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 [overflow-wrap:anywhere]">{consentError}</p>
       )}
+      <AIUsageCard
+        usage={usage}
+        loading={usageLoading}
+        error={usageError}
+        onRefresh={() => void refreshUsage()}
+      />
       {/* Chat */}
       <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {/* Cabeçalho do chat */}
@@ -959,7 +1090,7 @@ export default function Assistant() {
                 setInput(event.target.value)
               }
               maxLength={MAX_MESSAGE_LENGTH}
-              disabled={loading || consentLoading}
+              disabled={loading || consentLoading || !canSendMessage}
               aria-label="Pergunta para o assistente"
               placeholder="Digite sua pergunta..."
               className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-3 text-base outline-none sm:px-4 focus:border-blue-500 disabled:bg-slate-50"
@@ -967,7 +1098,7 @@ export default function Assistant() {
 
             <button
               type="submit"
-              disabled={!input.trim() || loading || consentLoading}
+              disabled={!input.trim() || loading || consentLoading || !canSendMessage}
               className="flex min-h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Enviar mensagem"
             >
@@ -1014,7 +1145,7 @@ export default function Assistant() {
               <button
                 key={suggestion}
                 type="button"
-                disabled={loading || consentLoading}
+                disabled={loading || consentLoading || !canSendMessage}
                 onClick={() => {
                   void sendMessage(suggestion);
                 }}

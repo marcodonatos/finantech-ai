@@ -36,6 +36,7 @@ export const ASSISTANT_CONFIG = {
 
   globalRequestsPerMinute: 10,
   globalRequestsPerDay: 100,
+  globalRequestsPerMonth: 3_000,
 
   // ==========================================
   // 6. CONTROLE DE CONCORRÊNCIA

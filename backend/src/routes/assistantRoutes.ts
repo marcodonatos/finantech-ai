@@ -17,9 +17,7 @@ import {
 } from "../services/financialContextService";
 import {
   assistantMinuteLimiter,
-  assistantDailyLimiter,
   assistantGlobalMinuteLimiter,
-  assistantGlobalDailyLimiter,
 } from "../middlewares/assistantRateLimit";
 import {
   aiConsentMiddleware,
@@ -29,6 +27,16 @@ import { AI_CONSENT_VERSION } from "../config/aiConsent";
 import { ASSISTANT_CONFIG } from "../config/assistantConfig";
 import { assistantConcurrency, releaseAssistantRequest } from "../middlewares/assistantConcurrency";
 import { termsMiddleware } from "../middlewares/termsMiddleware";
+
+import {
+  getAIUsage,
+  reserveAIUsage,
+  AIUsageLimitError,
+} from "../services/aiUsageService";
+
+import {
+  SubscriptionUserNotFoundError,
+} from "../services/subscriptionService";
 
 // ==========================================
 // CONFIGURAÇÃO EXCLUSIVA DOS TESTES
@@ -149,6 +157,76 @@ export function createAssistantRouter(
 
 router.use(authMiddleware);
 router.use(termsMiddleware);
+
+// ==========================================
+// CONSULTAR CONSUMO DO ASSISTENTE IA
+// ==========================================
+
+router.get(
+  "/usage",
+  async (req: AuthRequest, res) => {
+    res.setHeader("Cache-Control", "no-store");
+
+    if (!req.userId) {
+      res.status(401).json({
+        message: "Usuário não autenticado.",
+      });
+      return;
+    }
+
+    try {
+      const usage = await getAIUsage(req.userId);
+
+      if (
+        res.destroyed ||
+        res.writableEnded ||
+        res.headersSent
+      ) {
+        return;
+      }
+
+      res.status(200).json({
+        ...usage,
+        assistantEnabled:
+          process.env.ASSISTANT_ENABLED === "true",
+      });
+    } catch (error) {
+      if (
+        res.destroyed ||
+        res.writableEnded ||
+        res.headersSent
+      ) {
+        return;
+      }
+
+      if (
+        error instanceof SubscriptionUserNotFoundError
+      ) {
+        res.status(401).json({
+          code: "SESSION_INVALID",
+          message: "Sessão inválida.",
+        });
+        return;
+      }
+
+      console.error(
+        "[Assistente IA] Falha ao consultar consumo.",
+        {
+          name:
+            error instanceof Error
+              ? error.name
+              : "UnknownError",
+        }
+      );
+
+      res.status(503).json({
+        code: "AI_USAGE_SERVICE_UNAVAILABLE",
+        message:
+          "Não foi possível consultar seu consumo.",
+      });
+    }
+  }
+);
 
 
 const historyMessageSchema = z
@@ -320,9 +398,7 @@ router.post(
 
   aiConsentMiddleware,
   assistantMinuteLimiter,
-  assistantDailyLimiter,
   assistantGlobalMinuteLimiter,
-  assistantGlobalDailyLimiter,
   assistantConcurrency,
   async (req: AuthRequest, res) => {
   // ==========================================
@@ -775,6 +851,64 @@ de compra ou venda de ativos específicos.
         }
       }
 
+      // ==========================================
+      // RESERVAR CONSUMO DO ASSISTENTE IA
+      // ==========================================
+
+      let usage: Awaited<
+        ReturnType<typeof reserveAIUsage>
+      >;
+
+      try {
+        usage = await reserveAIUsage(req.userId);
+      } catch (error) {
+        if (shouldStop()) {
+          return;
+        }
+
+        if (error instanceof AIUsageLimitError) {
+          res.status(429).json({
+            code: error.code,
+            message: error.message,
+          });
+
+          return;
+        }
+
+        if (
+          error instanceof SubscriptionUserNotFoundError
+        ) {
+          res.status(401).json({
+            code: "SESSION_INVALID",
+            message: "Sessão inválida.",
+          });
+
+          return;
+        }
+
+        console.error(
+          "[Assistente IA] Falha ao reservar consumo.",
+          {
+            name:
+              error instanceof Error
+                ? error.name
+                : "UnknownError",
+          }
+        );
+
+        res.status(503).json({
+          code: "AI_USAGE_SERVICE_UNAVAILABLE",
+          message:
+            "Não foi possível autorizar esta solicitação.",
+        });
+
+        return;
+      }
+
+      if (shouldStop()) {
+        return;
+      }
+
       // Revalida o consentimento antes do envio ao Gemini.
       let consentStatus: Awaited<
         ReturnType<typeof verifyAIConsent>
@@ -956,6 +1090,7 @@ de compra ou venda de ativos específicos.
 
     res.status(200).json({
       reply,
+      usage,
     });
 
   } catch (error) {
