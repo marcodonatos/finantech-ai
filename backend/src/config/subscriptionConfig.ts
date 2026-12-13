@@ -24,7 +24,7 @@ export const SUBSCRIPTION_CONFIG = {
         financialAlerts: true,
         dataExport: true,
 
-        aiAssistant: false,
+        aiAssistant: true,
         advancedReports: false,
         advancedInsights: false,
         advancedPlanning: false,

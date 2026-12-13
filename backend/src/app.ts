@@ -20,6 +20,8 @@ import aiConsentRoutes from "./routes/aiConsentRoutes";
 import termsRoutes from "./routes/termsRoutes";
 import accountRoutes from "./routes/accountRoutes";
 import subscriptionRoutes from "./routes/subscriptionRoutes";
+import paymentRoutes from "./routes/paymentRoutes";
+import stripeWebhookRoutes from "./routes/stripeWebhookRoutes";
 
 const app = express();
 
@@ -195,6 +197,22 @@ app.get("/api/health", (_req, res) => {
 });
 
 // ==========================================
+// STRIPE WEBHOOK
+// ==========================================
+
+app.use(
+  "/api/payments/webhook",
+
+  express.raw({
+    type: "application/json",
+    limit: "256kb",
+    inflate: false,
+  }),
+
+  stripeWebhookRoutes
+);
+
+// ==========================================
 // 5. LIMITADOR GERAL DA API
 // ==========================================
 
@@ -276,6 +294,8 @@ app.use(
   "/api/subscription",
   subscriptionRoutes
 );
+
+app.use("/api/payments", paymentRoutes);
 
 // ==========================================
 // 11. ROTAS FINANCEIRAS
